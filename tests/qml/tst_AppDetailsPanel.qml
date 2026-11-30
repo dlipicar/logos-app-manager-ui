@@ -205,6 +205,30 @@ TestCase {
         compare(find(page, "appManager.details.footer").text, "Queued")
     }
 
+    // An uninstall approved for its turn (basecamp#593): the details say so,
+    // Uninstall isn't offered again, and the app still opens till then.
+    function test_an_uninstall_waiting_its_turn_says_so_and_still_opens() {
+        const page = makePage(Rows.installed("wallet_ui", {
+            installedVersion: "1.0.0", rowAction: Types.RowAction.NoOp,
+            planInstallStage: Types.InstallStage.UninstallQueued, availableVersions: versions(),
+            packages: [self({ installedVersion: "1.0.0", rowAction: Types.RowAction.NoOp })],
+        }))
+        compare(find(page, "appManager.details.footer").text, "Uninstall queued")
+        compare(find(page, "appManager.details.uninstall").visible, false)
+        // Nor anything else asked of it: the uninstall goes first.
+        const upgrading = makePage(Rows.installed("wallet_ui", {
+            installedVersion: "1.0.0", rowAction: Types.RowAction.Upgrade,
+            planInstallStage: Types.InstallStage.UninstallQueued, availableVersions: versions(),
+            packages: [self({ installedVersion: "1.0.0", rowAction: Types.RowAction.Upgrade })],
+        }))
+        const action = find(upgrading, "appManager.details.action")
+        verify(action.visible)
+        compare(action.enabled, false)
+        const open = find(page, "appManager.details.open")
+        verify(open.visible)
+        verify(open.enabled)
+    }
+
     function test_a_failed_install_says_why_and_offers_retry() {
         const page = makePage(Rows.app("wallet_ui", {
             installStatus: Types.InstallStatus.Failed, rowAction: Types.RowAction.Retry,
@@ -543,6 +567,29 @@ TestCase {
             downloadTotal: 4, downloadTransport: "http", downloadFellBack: true })]))
         compare(find(find(page, "appManager.details.package.signer"), "packageRow.transport").text,
                 "via GitHub · Logos Storage didn't have it")
+    }
+
+    // Why it can't be planned, in words: who needs which version of what
+    // (basecamp#595). It said only that something couldn't be resolved.
+    function test_a_conflict_says_who_needs_what() {
+        const needs = [{ name: "chat_ui", displayName: "Chat", version: "0.4.0", range: ">=0.4.0",
+                         anyRelease: false, chosen: false },
+                       { name: "chat_module", displayName: "Chat Module", version: "0.4.0",
+                         range: ">=0.4.0", anyRelease: false, chosen: false }]
+        const page = makePage(wallet([self(), pkg("delivery_module", {
+            displayName: "Delivery Module", conflict: true, conflictCause: "missing",
+            newestVersion: "0.3.3", newestIn: "Logos", needs: needs })]))
+        compare(find(page, "appManager.details.resolutionBanner").text,
+                "Chat 0.4.0 and Chat Module 0.4.0 need Delivery Module 0.4.0 or newer. "
+                + "The newest in Logos is 0.3.3.")
+        compare(find(page, "appManager.details.action").enabled, false)
+    }
+
+    // Nothing more to say: the words it always had.
+    function test_a_conflict_without_reasons_keeps_the_general_words() {
+        const page = makePage(wallet([self(), pkg("signer", { conflict: true })]))
+        compare(find(page, "appManager.details.resolutionBanner").text,
+                "Some required packages could not be resolved. Adjust versions or check your repositories.")
     }
 
     function test_a_package_no_repository_has_is_said() {

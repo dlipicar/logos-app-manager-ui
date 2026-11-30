@@ -43,6 +43,16 @@ ItemDelegate {
                 ? root.appData.planInstallStage
                 : Types.InstallStage.None
         readonly property bool isInstalling: AppActions.busy(d.installStage)
+        // An uninstall approved, waiting its turn or being removed.
+        readonly property bool isRemoving: Stages.removing(d.installStage)
+        // What its badge would offer can't be planned (a package it needs
+        // conflicts, or no repository has it): on disk, it is as current as
+        // it can be, and offers nothing; not installed, it isn't available.
+        // The details say why (basecamp#595).
+        readonly property bool blocked: !!root.appData && root.appData.blocked === true
+                                        && !d.isInstalling && !d.isRemoving
+                                        && d.installStage !== Types.InstallStage.Failed
+        readonly property bool showsUnavailable: !d.isAvailable || (d.blocked && !d.isInstalled)
         // What the badge offers for the app's status.
         readonly property int statusAction:
             d.installStatus === Types.InstallStatus.UpgradeAvailable   ? Types.RowAction.Upgrade
@@ -180,21 +190,24 @@ ItemDelegate {
                            ? 64 + (d.badgeIcon.toString().length > 0 ? d.badgeIconWidth : 0)
                            : implicitWidth
                     iconSource: d.badgeIcon
-                    visible: !d.isAvailable
+                    visible: d.showsUnavailable
                              || d.isInstalling
+                             || d.isRemoving
                              || d.installStage === Types.InstallStage.Failed
-                             || (d.installStatus !== Types.InstallStatus.Installed
+                             || (d.installStatus !== Types.InstallStatus.Installed && !d.blocked
                                  && (d.isInstalled || root.hovered))
-                    text: !d.isAvailable    ? Stages.actionWord(Types.RowAction.NotAvailable)
+                    text: d.showsUnavailable ? Stages.actionWord(Types.RowAction.NotAvailable)
                         : d.hasProgress     ? Downloads.percent(d.dlReceived, d.dlTotal)
                         : d.findingPeers    ? Stages.findingPeersWord()
+                        : d.isRemoving      ? Stages.stageWord(d.installStage)
                         // Waiting its turn: Basecamp asks about it once the install before it ends.
                         : d.installStage === Types.InstallStage.Queued ? Stages.stageWord(Types.InstallStage.Queued)
-                        : d.isInstalling    ? Stages.stageWord(Types.InstallStage.Installing)
+                        // The stage's word, as the details say it.
+                        : d.isInstalling    ? Stages.stageWord(d.installStage)
                         : d.installStage === Types.InstallStage.Failed ? Stages.stageWord(Types.InstallStage.Failed)
                         : Stages.actionWord(d.statusAction)
-                    color: !d.isAvailable                                      ? Theme.palette.textTertiary
-                         : d.isInstalling                                      ? Theme.palette.warning
+                    color: d.showsUnavailable                                  ? Theme.palette.textTertiary
+                         : d.isInstalling || d.isRemoving                      ? Theme.palette.warning
                          : d.installStage === Types.InstallStage.Failed              ? Theme.palette.error
                          : d.installStatus === Types.InstallStatus.UpgradeAvailable      ? Theme.palette.info
                          : d.installStatus === Types.InstallStatus.DowngradeAvailable    ? Theme.palette.info

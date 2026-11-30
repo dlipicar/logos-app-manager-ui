@@ -43,6 +43,16 @@ ItemDelegate {
                 ? root.appData.planInstallStage
                 : Types.InstallStage.None
         readonly property bool isInstalling: AppActions.busy(d.installStage)
+        // An uninstall approved, waiting its turn or being removed.
+        readonly property bool isRemoving: Stages.removing(d.installStage)
+        // What its badge would offer can't be planned (a package it needs
+        // conflicts, or no repository has it): on disk, it is as current as
+        // it can be, and offers nothing; not installed, it isn't available.
+        // The details say why (basecamp#595).
+        readonly property bool blocked: !!root.appData && root.appData.blocked === true
+                                        && !d.isInstalling && !d.isRemoving
+                                        && d.installStage !== Types.InstallStage.Failed
+        readonly property bool showsUnavailable: !d.isAvailable || (d.blocked && !d.isInstalled)
         // What the badge offers for the app's status.
         readonly property int statusAction:
             d.installStatus === Types.InstallStatus.UpgradeAvailable   ? Types.RowAction.Upgrade
@@ -52,7 +62,7 @@ ItemDelegate {
 
         // Live download bytes. Only meaningful during Downloading; the
         // stages either side of it have no byte count, so the badge falls
-        // back to "Installing…" there rather than freezing on a number.
+        // back to the stage's word there rather than freezing on a number.
         readonly property real dlReceived:
             root.appData ? (root.appData.planDownloadReceived || 0) : 0
         readonly property real dlTotal:
@@ -109,6 +119,7 @@ ItemDelegate {
 
         // The menu's Uninstall, shown before any right-click.
         readonly property bool canUninstall: AppActions.canUninstall(root.appData) && !d.isInstalling
+                                             && !d.isRemoving
 
         // See AppGridDelegate — snapshot rather than hand `model` to the menu.
         function snapshot() {
@@ -239,24 +250,27 @@ ItemDelegate {
             Layout.alignment: Qt.AlignVCenter
             // Installed-but-stale states stay visible; NotInstalled only on
             // hover, or always where nothing hovers.
-            visible: !d.isAvailable
+            visible: d.showsUnavailable
                      || d.isInstalling
+                     || d.isRemoving
                      || d.installStage === Types.InstallStage.Failed
-                     || (d.installStatus !== Types.InstallStatus.Installed
+                     || (d.installStatus !== Types.InstallStatus.Installed && !d.blocked
                          && (d.isInstalled || root.hovered || Theme.touch))
             // While bytes are moving the badge counts them; the rest of the
             // install (verify, install) has no byte count, so it reverts to
             // the plain label instead of parking at 100%.
-            text: !d.isAvailable    ? Stages.actionWord(Types.RowAction.NotAvailable)
+            text: d.showsUnavailable ? Stages.actionWord(Types.RowAction.NotAvailable)
                 : d.hasProgress     ? Downloads.progressLabel(d.dlReceived, d.dlTotal)
                 : d.findingPeers    ? Stages.findingPeersWord()
+                : d.isRemoving      ? Stages.stageWord(d.installStage)
                 // Waiting its turn: Basecamp asks about it once the install before it ends.
                 : d.installStage === Types.InstallStage.Queued ? Stages.stageWord(Types.InstallStage.Queued)
-                : d.isInstalling    ? Stages.stageWord(Types.InstallStage.Installing)
+                // The stage's word, as the details say it.
+                : d.isInstalling    ? Stages.stageWord(d.installStage)
                 : d.installStage === Types.InstallStage.Failed ? Stages.stageWord(Types.InstallStage.Failed)
                 : Stages.actionWord(d.statusAction)
-            color: !d.isAvailable                                      ? Theme.palette.textTertiary
-                 : d.isInstalling                                      ? Theme.palette.warning
+            color: d.showsUnavailable                                  ? Theme.palette.textTertiary
+                 : d.isInstalling || d.isRemoving                      ? Theme.palette.warning
                  : d.installStage === Types.InstallStage.Failed              ? Theme.palette.error
                  : d.installStatus === Types.InstallStatus.UpgradeAvailable      ? Theme.palette.info
                  : d.installStatus === Types.InstallStatus.DowngradeAvailable    ? Theme.palette.info

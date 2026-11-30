@@ -347,6 +347,21 @@ TestCase {
         compare(uninstall.enabled, false)
     }
 
+    // An uninstall approved for its turn (basecamp#593): asked for once, and
+    // the app still opens till then.
+    function test_an_uninstall_waiting_its_turn_is_asked_for_once() {
+        const queued = Types.InstallStage.UninstallQueued
+        const view = makeView([Rows.section(Rows.repo, "Logos", 1),
+                               Rows.installed("chat_ui", { installStage: queued, planInstallStage: queued })])
+        const tile = find(view, "appManager.app.chat_ui")
+        mouseClick(tile, tile.width / 2, tile.height / 2, Qt.RightButton)
+        const menu = menuOf(tile)
+        tryVerify(() => menu.opened)
+        compare(menuItem(menu, "appContextMenu.uninstall").enabled, false)
+        verify(menuItem(menu, "appContextMenu.open").visible)
+        verify(menuItem(menu, "appContextMenu.open").enabled)
+    }
+
     // On disk but missing a package it needs, it isn't installed: Install
     // brings what it lacks, and it can still be removed.
     function test_an_app_missing_a_package_offers_install_and_uninstall() {

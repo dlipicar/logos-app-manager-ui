@@ -345,6 +345,91 @@ TestCase {
         compare(findByObjectName(row, "appListStateBadge").text, "Queued");
     }
 
+    // Before its bytes, and after them, the tile and the list row say the
+    // stage, as the details do. They said "Installing…" while it was still
+    // downloading.
+    function test_the_badge_says_the_stage_without_bytes() {
+        var stages = [[Types.InstallStage.Downloading, "Downloading…"],
+                      [Types.InstallStage.Downloaded, "Downloaded"],
+                      [Types.InstallStage.Installing, "Installing…"]];
+        for (var i = 0; i < stages.length; ++i) {
+            var fields = {
+                isInstalled: false, installStatus: Types.InstallStatus.Installing,
+                planInstallStage: stages[i][0], planDownloadTransport: "http",
+                planDownloadReceived: 0, planDownloadTotal: 0,
+            };
+            var badge = findByObjectName(gridTile(fields), "appGridStateBadge");
+            compare(badge.text, stages[i][1]);
+            var data = appData("wallet", "Wallet");
+            for (var k in fields) data[k] = fields[k];
+            var row = createTemporaryObject(listDelegateComp, testCase.Window.window.contentItem, {
+                width: 600, height: 56, appData: data,
+            });
+            compare(findByObjectName(row, "appListStateBadge").text, stages[i][1]);
+        }
+    }
+
+    // What its badge would offer can't be planned (basecamp#595): on disk it
+    // offers nothing, and not installed it isn't available. It offered an
+    // Upgrade whose button was disabled.
+    function test_a_blocked_app_offers_nothing_it_cannot_do() {
+        var installed = gridTile({
+            isInstalled: true, installStatus: Types.InstallStatus.UpgradeAvailable, blocked: true,
+        });
+        compare(findByObjectName(installed, "appGridStateBadge").visible, false);
+        var unblocked = gridTile({
+            isInstalled: true, installStatus: Types.InstallStatus.UpgradeAvailable, blocked: false,
+        });
+        compare(findByObjectName(unblocked, "appGridStateBadge").text, "Upgrade");
+        var absent = gridTile({
+            isInstalled: false, installStatus: Types.InstallStatus.NotInstalled, blocked: true,
+        });
+        var badge = findByObjectName(absent, "appGridStateBadge");
+        verify(badge.visible);
+        compare(badge.text, "Not available");
+        var data = appData("wallet", "Wallet");
+        data.isInstalled = true;
+        data.installStatus = Types.InstallStatus.UpgradeAvailable;
+        data.blocked = true;
+        var row = createTemporaryObject(listDelegateComp, testCase.Window.window.contentItem, {
+            width: 600, height: 56, appData: data,
+        });
+        compare(findByObjectName(row, "appListStateBadge").visible, false);
+        data.isInstalled = false;
+        data.installStatus = Types.InstallStatus.NotInstalled;
+        row = createTemporaryObject(listDelegateComp, testCase.Window.window.contentItem, {
+            width: 600, height: 56, appData: data,
+        });
+        compare(findByObjectName(row, "appListStateBadge").text, "Not available");
+    }
+
+    // An uninstall approved for its turn, then being removed (basecamp#593):
+    // the tile and the list row say so. They said nothing, so the click
+    // seemed to do nothing.
+    function test_an_uninstall_says_queued_then_uninstalling() {
+        var stages = [[Types.InstallStage.UninstallQueued, "Uninstall queued"],
+                      [Types.InstallStage.Uninstalling, "Uninstalling…"]];
+        for (var i = 0; i < stages.length; ++i) {
+            var tile = gridTile({
+                isInstalled: true, installStatus: Types.InstallStatus.Installed,
+                planInstallStage: stages[i][0],
+            });
+            var badge = findByObjectName(tile, "appGridStateBadge");
+            verify(badge.visible, stages[i][1]);
+            compare(badge.text, stages[i][1]);
+            var data = appData("wallet", "Wallet");
+            data.isInstalled = true;
+            data.installStatus = Types.InstallStatus.Installed;
+            data.planInstallStage = stages[i][0];
+            var row = createTemporaryObject(listDelegateComp, testCase.Window.window.contentItem, {
+                width: 600, height: 56, appData: data,
+            });
+            var rowBadge = findByObjectName(row, "appListStateBadge");
+            verify(rowBadge.visible, stages[i][1]);
+            compare(rowBadge.text, stages[i][1]);
+        }
+    }
+
     function test_an_app_with_nothing_for_this_platform_says_so() {
         var tile = gridTile({
             isInstalled: false, installStatus: Types.InstallStatus.NotInstalled,

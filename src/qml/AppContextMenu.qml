@@ -4,6 +4,7 @@ import Logos.Controls
 import Logos.Theme
 
 import "AppActions.js" as AppActions
+import "Installer/Stages.js" as Stages
 import "Installer/Types.js" as Types
 
 LogosMenu {
@@ -42,9 +43,9 @@ LogosMenu {
             (root.appData && root.appData.installStage !== undefined)
                 ? root.appData.installStage
                 : Types.InstallStage.None
-        // An uninstall waits out an install of it. Disabled rather than
-        // hidden, so the item doesn't jump around mid-install.
-        readonly property bool rowBusy: AppActions.busy(d.rowStage)
+        // An uninstall waits out an install of it, and is asked for once.
+        // Disabled rather than hidden, so the item doesn't jump around.
+        readonly property bool rowBusy: AppActions.busy(d.rowStage) || Stages.removing(d.rowStage)
         readonly property bool canUninstall: AppActions.canUninstall(root.appData)
     }
 
