@@ -58,6 +58,9 @@ Rectangle {
         readonly property int stage: app.planInstallStage !== undefined
                                      ? app.planInstallStage : Types.InstallStage.None
         readonly property bool installing: AppActions.busy(stage)
+        // The stage it says while installing (AppActions.shownStage()).
+        readonly property int shownStage: AppActions.shownStage(stage, app.planDownloadReceived || 0,
+                                                                app.planDownloadTotal || 0)
         // An uninstall approved, waiting its turn or being removed: it stays
         // open-able till then.
         readonly property bool removing: Stages.removing(stage)
@@ -91,12 +94,16 @@ Rectangle {
         // satisfy what asks for it: Basecamp would refuse the plan.
         readonly property var blocking: required.filter(p => !p.found || p.conflict === true)
         readonly property bool unresolved: blocking.length > 0
-        // Why, for each: who asks which version of what (basecamp#595).
+        // Why, for each: who asks which version of what (basecamp#595); one
+        // with nothing more to say is still named.
         readonly property string unresolvedText: {
-            const why = blocking.map(p => Availability.conflictText(p)).filter(t => t.length > 0)
-            return why.length > 0 ? why.join("\n")
-                : qsTr("Some required packages could not be resolved. "
-                       + "Adjust versions or check your repositories.")
+            const why = blocking.map(p => Availability.conflictText(p))
+            if (why.every(t => t.length === 0))
+                return qsTr("Some required packages could not be resolved. "
+                            + "Adjust versions or check your repositories.")
+            return blocking.map((p, i) => why[i]
+                                || Stages.fill(qsTr("%1 couldn't be resolved."), p.displayName || p.name))
+                           .join("\n")
         }
         // Another install is bringing one of them: wait for it.
         readonly property bool waiting: !installing && installingCount > 0
@@ -114,8 +121,8 @@ Rectangle {
             if (installing)
                 return installingCount > 0
                     ? Stages.fill(installingCount === 1 ? qsTr("%1 %2 package…") : qsTr("%1 %2 packages…"),
-                                  Stages.stageWord(stage), installingCount)
-                    : Stages.stageWord(stage)
+                                  Stages.stageWord(shownStage), installingCount)
+                    : Stages.stageWord(shownStage)
             if (installingCount > 0 && changing.length === 0)
                 return Stages.fill(installingCount === 1
                                        ? qsTr("%1 of %2's required packages is currently being installed. "
@@ -358,7 +365,7 @@ Rectangle {
                             objectName: "appManager.details.package." + modelData.name
                             Layout.fillWidth: true
                             row: modelData
-                            installing: d.installing
+                            locked: d.installing || d.removing
                             onVersionPicked: (name, repositoryUrl, version) =>
                                 root.versionPicked(name, repositoryUrl, version)
                             onOptionalToggled: (name, selected) => root.optionalToggled(name, selected)
@@ -395,7 +402,7 @@ Rectangle {
                             objectName: "appManager.details.package." + modelData.name
                             Layout.fillWidth: true
                             row: modelData
-                            installing: d.installing
+                            locked: d.installing || d.removing
                             onVersionPicked: (name, repositoryUrl, version) =>
                                 root.versionPicked(name, repositoryUrl, version)
                             onOptionalToggled: (name, selected) => root.optionalToggled(name, selected)
@@ -407,8 +414,11 @@ Rectangle {
                 LogosText {
                     objectName: "appManager.details.resolutionBanner"
                     Layout.fillWidth: true
-                    visible: !d.failed && d.unresolved
-                    wrapMode: Text.WordWrap
+                    // An install or uninstall under way says so instead: what is
+                    // under way comes before what can't be done.
+                    visible: !d.failed && d.unresolved && !d.removing && !d.installing
+                    // A long range has no spaces to break at.
+                    wrapMode: Text.Wrap
                     font.pixelSize: Theme.typography.secondaryText
                     color: Theme.palette.warning
                     text: d.unresolvedText
@@ -417,7 +427,7 @@ Rectangle {
                 LogosText {
                     objectName: "appManager.details.footer"
                     Layout.fillWidth: true
-                    visible: !d.failed && !d.unresolved && text.length > 0
+                    visible: !d.failed && (d.removing || d.installing || !d.unresolved) && text.length > 0
                     text: d.footer
                     wrapMode: Text.WordWrap
                     font.pixelSize: Theme.typography.secondaryText
@@ -464,7 +474,8 @@ Rectangle {
                 LogosButton {
                     objectName: "appManager.details.open"
                     visible: d.installed && !d.installing
-                    enabled: !d.waiting
+                    // Not while it is being removed.
+                    enabled: !d.waiting && AppActions.canOpen(d.installed, d.stage)
                     text: qsTr("Open")
                     variant: actionButton.visible ? LogosButton.Variant.Secondary
                                                   : LogosButton.Variant.Primary
@@ -479,7 +490,7 @@ Rectangle {
                                               && (d.action !== Types.RowAction.NoOp || d.pendingChanges))
                     // Not while an uninstall of it waits: that goes first.
                     enabled: !d.installing && !d.removing && d.available && !d.unresolved && !d.waiting
-                    text: d.installing ? Stages.stageWord(d.stage)
+                    text: d.installing ? Stages.stageWord(d.shownStage)
                         : Stages.actionWord(d.action !== Types.RowAction.NoOp ? d.action : Types.RowAction.Install)
                     variant: LogosButton.Variant.Primary
                     onClicked: root.installRequested(d.name, d.repositoryUrl)

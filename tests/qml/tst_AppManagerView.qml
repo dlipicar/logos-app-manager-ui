@@ -333,6 +333,44 @@ TestCase {
         }
     }
 
+    // Its newest release can't be planned: right-click offers no Install,
+    // as its tile says it isn't available (the details take an older one).
+    function test_the_menu_offers_no_install_of_a_blocked_app() {
+        const view = makeView([Rows.section(Rows.repo, "Logos", 1),
+                               Rows.app("wallet_ui", { blocked: true })])
+        const tile = find(view, "appManager.app.wallet_ui")
+        mouseClick(tile, tile.width / 2, tile.height / 2, Qt.RightButton)
+        const menu = menuOf(tile)
+        tryVerify(() => menu.opened)
+        compare(menuItem(menu, "appContextMenu.install").visible, false)
+        verify(menuItem(menu, "appContextMenu.details").visible)
+    }
+
+    // Being removed, it doesn't open: not from the menu, nor by a click,
+    // which shows its details instead. Waiting its turn, it still opens.
+    function test_an_app_being_removed_does_not_open() {
+        const view = makeView([Rows.section(Rows.repo, "Logos", 2),
+            Rows.installed("chat_ui", { installStage: Types.InstallStage.Uninstalling,
+                                        planInstallStage: Types.InstallStage.Uninstalling }),
+            Rows.installed("notes_ui", { installStage: Types.InstallStage.UninstallQueued,
+                                         planInstallStage: Types.InstallStage.UninstallQueued })])
+        const removing = find(view, "appManager.app.chat_ui")
+        mouseClick(removing, removing.width / 2, removing.height / 2, Qt.RightButton)
+        let menu = menuOf(removing)
+        tryVerify(() => menu.opened)
+        compare(menuItem(menu, "appContextMenu.open").enabled, false)
+        menu.close()
+        tryVerify(() => !menu.visible)
+        mouseClick(removing, removing.width / 2, removing.height / 2)
+        compare(openSpy.count, 0)
+        compare(backend.called("details"), ["details chat_ui " + Rows.repo])
+        const waiting = find(view, "appManager.app.notes_ui")
+        mouseClick(waiting, waiting.width / 2, waiting.height / 2, Qt.RightButton)
+        menu = menuOf(waiting)
+        tryVerify(() => menu.opened)
+        verify(menuItem(menu, "appContextMenu.open").enabled)
+    }
+
     // Downloaded is still the install: Uninstall waits it out, as the
     // backend does.
     function test_uninstall_waits_out_a_downloaded_install() {
@@ -378,6 +416,68 @@ TestCase {
         verify(uninstall.enabled)
         uninstall.triggered()
         compare(backend.called("uninstall"), ["uninstall wallet_ui " + Rows.repo])
+    }
+
+    // Its uninstall approved, an app on disk that lacks a package isn't
+    // offered Install either: the backend would refuse it, so the click did
+    // nothing.
+    function test_an_app_being_removed_is_not_offered_install() {
+        const queued = Types.InstallStage.UninstallQueued
+        const view = makeView([Rows.section(Rows.repo, "Logos", 1),
+                               Rows.app("wallet_ui", { installType: "user", installedVersion: "1.0.0",
+                                                       installStage: queued, planInstallStage: queued })])
+        const tile = find(view, "appManager.app.wallet_ui")
+        mouseClick(tile, tile.width / 2, tile.height / 2, Qt.RightButton)
+        const menu = menuOf(tile)
+        tryVerify(() => menu.opened)
+        compare(menuItem(menu, "appContextMenu.install").visible, false)
+        compare(menuItem(menu, "appContextMenu.uninstall").enabled, false)
+    }
+
+    // An open menu follows its app: opened while its uninstall waited, it
+    // doesn't open the app once that begins, and offers Uninstall again if
+    // it's called off. It kept what it read when it opened.
+    function test_an_open_menu_follows_its_app_data() {
+        return [{ tag: "grid", mode: "grid" }, { tag: "list", mode: "list" }]
+    }
+    function test_an_open_menu_follows_its_app(data) {
+        const queued = Types.InstallStage.UninstallQueued
+        const view = makeView([Rows.section(Rows.repo, "Logos", 1),
+                               Rows.installed("chat_ui", { installStage: queued, planInstallStage: queued })])
+        if (data.mode === "list") {
+            find(view, "appManager.panelHeader").viewModeChangeRequested("list")
+            waitForRendering(view)
+        }
+        const tile = find(view, "appManager.app.chat_ui")
+        mouseClick(tile, tile.width / 2, tile.height / 2, Qt.RightButton)
+        const menu = menuOf(tile)
+        tryVerify(() => menu.opened)
+        const open = menuItem(menu, "appContextMenu.open")
+        const uninstall = menuItem(menu, "appContextMenu.uninstall")
+        verify(open.enabled)
+        compare(uninstall.enabled, false)
+        view.apps.setProperty(1, "planInstallStage", Types.InstallStage.Uninstalling)
+        compare(open.enabled, false)
+        view.apps.setProperty(1, "planInstallStage", Types.InstallStage.None)
+        verify(open.enabled)
+        verify(uninstall.enabled)
+    }
+
+    // The menu opens the app as it is while an install of it runs; the
+    // details hide their Open meanwhile, and a click shows them.
+    function test_the_menu_opens_an_app_while_it_installs() {
+        const view = makeView([Rows.section(Rows.repo, "Logos", 1),
+                               Rows.installed("chat_ui", { installStatus: Types.InstallStatus.Installing,
+                                                           planInstallStage: Types.InstallStage.Downloading })])
+        const tile = find(view, "appManager.app.chat_ui")
+        mouseClick(tile, tile.width / 2, tile.height / 2, Qt.RightButton)
+        const menu = menuOf(tile)
+        tryVerify(() => menu.opened)
+        const open = menuItem(menu, "appContextMenu.open")
+        verify(open.visible)
+        verify(open.enabled)
+        open.triggered()
+        compare(openSpy.count, 1)
     }
 
     // A list row's trash follows the menu's rule, and says what it removes.

@@ -699,6 +699,53 @@ TEST(uninstall_asks_basecamp_then_removes) {
     CHECK_EQ(a.finished.last().outcome, static_cast<int>(Installer::Outcome::Done));
 }
 
+// An uninstall approved for its turn: nothing else is asked of the app
+// meanwhile, whatever a menu opened before it showed.
+TEST(nothing_else_is_asked_of_an_app_whose_uninstall_waits) {
+    App a;
+    a.modules.catalog = {app(kDefault, "wallet_ui", "1.0.0", "W"), app(kDefault, "chat_ui", "2.0.0", "C2")};
+    a.modules.addInstalled("chat_ui", "1.0.0", "C1");
+    a.manager.load();
+    CHECK(a.manager.install("wallet_ui", kDefault));
+    CHECK(a.manager.uninstall("chat_ui", kDefault));
+    CHECK_EQ(a.basecamp.asked.size(), 2);
+    a.basecamp.waiting.takeLast()(fakes::approve({{"ticket", "t1"}}));
+    SPIN(10);
+    CHECK(!a.manager.install("chat_ui", kDefault));
+    CHECK(!a.manager.uninstall("chat_ui", kDefault));
+    CHECK_EQ(a.basecamp.asked.size(), 2);
+}
+
+// Removed, an app says Uninstalling a while longer; an install of it asked
+// for meanwhile (Basecamp's apps.install, say) goes ahead. It was refused as
+// if the removal were still under way.
+TEST(an_app_just_removed_can_be_installed_again) {
+    App a;
+    a.manager.setClearDelay(1000);
+    a.modules.catalog = {app(kDefault, "chat_ui", "1.0.0", "C")};
+    a.modules.addInstalled("chat_ui", "1.0.0", "C");
+    a.manager.load();
+    a.basecamp.decide = [](const QString& intent, const QVariantMap&) {
+        return intent == QLatin1String(Consent::kConfirmUninstall)
+            ? fakes::approve({{"names", QStringList{"chat_ui"}}})
+            : fakes::approve({{"plan", QVariantList{fakes::release(kDefault, "chat_ui", "1.0.0", "C")}}});
+    };
+    CHECK(a.manager.uninstall("chat_ui", kDefault));
+    // Gone, though its row says installed until the list is read again: a
+    // second uninstall isn't asked for.
+    CHECK(!a.manager.uninstall("chat_ui", kDefault));
+    CHECK_EQ(a.basecamp.asked.size(), 1);
+    a.manager.onPackagesChanged();
+    SPIN(20);
+    const QAbstractItemModel& apps = *a.manager.apps();
+    CHECK_EQ(roleOf(apps, "chat_ui", "installStatus").toInt(),
+             static_cast<int>(logos::installer::InstallStatus::NotInstalled));
+    CHECK_EQ(roleOf(apps, "chat_ui", "planInstallStage").toInt(),
+             static_cast<int>(logos::installer::InstallStage::Uninstalling));
+    CHECK(a.manager.install("chat_ui", kDefault));
+    CHECK_EQ(a.lastIntent(), QString(Consent::kConfirmInstall));
+}
+
 TEST(only_what_the_user_installed_can_be_uninstalled) {
     App a;
     a.modules.catalog = {app(kDefault, "wallet_ui", "1.0.0", "W"), app(kDefault, "chat_ui", "1.0.0", "C")};

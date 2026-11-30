@@ -331,7 +331,10 @@ bool AppManager::install(const QString& name, const QString& repositoryUrl)
     // Installed from a file: no repository to install from.
     if (repo.isEmpty()) return false;
     const auto status = static_cast<InstallStatus>(r.value(QStringLiteral("installStatus")).toInt());
-    if (status == InstallStatus::Installing) return false;
+    // An uninstall of it approved, waiting its turn or under way: nothing else
+    // is asked of it meanwhile, whatever a menu opened before showed. One that
+    // ended, still saying so a while, is no reason.
+    if (status == InstallStatus::Installing || m_progress->isRemoving(name)) return false;
 
     // The app's own action, without what its dependencies add to its badge.
     const QString version = str(r, "version");
@@ -392,8 +395,12 @@ bool AppManager::uninstall(const QString& name, const QString& repositoryUrl)
     if (row < 0) return false;
     const QVariantMap r = m_model->rowAt(row);
     const auto status = static_cast<InstallStatus>(r.value(QStringLiteral("installStatus")).toInt());
+    // Approved, under way, or removed and still saying so while its row says
+    // installed until the list is read again: nothing to ask again.
+    const InstallStage stage = m_progress->stage(name);
     if (!isApp(r) || str(r, "installType") != QLatin1String("user") || !isInstalledRow(r)
-        || status == InstallStatus::Installing)
+        || status == InstallStatus::Installing
+        || stage == InstallStage::UninstallQueued || stage == InstallStage::Uninstalling)
         return false;
     m_installer->uninstall({name});
     return true;

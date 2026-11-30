@@ -20,8 +20,9 @@ Item {
 
     // One of the details' `packages` (PackageModel::packagesBroughtBy()).
     property var row: ({})
-    // Nothing is picked while an install runs.
-    property bool installing: false
+    // Nothing is picked while a change of its app is on its way: an install,
+    // or an uninstall waiting its turn or under way.
+    property bool locked: false
 
     // By the version's name: the backend's list may have moved since.
     signal versionPicked(string name, string repositoryUrl, string version)
@@ -97,7 +98,7 @@ Item {
                 opacity: d.nested ? 0 : 1
                 Accessible.ignored: d.nested
                 // On disk with nothing in a catalog: kept, nothing to choose.
-                enabled: !d.nested && !root.installing && d.r.found !== false && d.r.installedOnly !== true
+                enabled: !d.nested && !root.locked && d.r.found !== false && d.r.installedOnly !== true
                          && d.r.rowAction !== Types.RowAction.NotAvailable
                 checked: d.r.selected === true
                 onToggled: root.optionalToggled(d.r.name || "", checked)
@@ -184,7 +185,7 @@ Item {
             LogosComboBox {
                 objectName: "packageRow.versionPicker"
                 visible: d.picksVersion
-                enabled: !root.installing
+                enabled: !root.locked
                 Layout.preferredWidth: 110
                 model: d.served.map(i => d.versions[i])
                 currentIndex: d.served.indexOf(d.r.selectedVersionIndex || 0)

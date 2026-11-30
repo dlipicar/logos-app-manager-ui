@@ -11,14 +11,57 @@ function busy(stage) {
         || stage === Types.InstallStage.Downloaded || stage === Types.InstallStage.Installing
 }
 
+// An uninstall of it approved: waiting its turn, or under way.
+function removing(stage) {
+    return stage === Types.InstallStage.UninstallQueued || stage === Types.InstallStage.Uninstalling
+}
+
+// It opens: on disk, and not being removed right now. An uninstall waiting its
+// turn leaves it usable till then.
+function canOpen(installed, stage) {
+    return installed === true && stage !== Types.InstallStage.Uninstalling
+}
+
+// The stage an install shows. Its bytes all in, it is being checked and
+// installed, not downloaded: an app's plan reads Downloading until a package
+// installs, and the badge said "Downloading…" with no bar, as if stuck.
+function shownStage(stage, received, total) {
+    return stage === Types.InstallStage.Downloading && total > 0 && received >= total
+        ? Types.InstallStage.Installing : stage
+}
+
+// What a tile's or a list row's badge says: what is happening first (an
+// uninstall; an install, by its bytes or its stage), then a failure, then
+// whether it can be installed at all, then what installing it would do. A
+// prospect never hides what is under way. `s`: {available, installed,
+// blocked, stage, status, hasProgress, findingPeers, hovered}; "" for none.
+function badge(s) {
+    if (removing(s.stage)) return "removing"
+    if (busy(s.stage)) {
+        if (s.hasProgress) return "progress"
+        if (s.findingPeers) return "peers"
+        // Waiting its turn: Basecamp asks about it once the install before it ends.
+        return s.stage === Types.InstallStage.Queued ? "queued" : "installing"
+    }
+    if (s.stage === Types.InstallStage.Failed) return "failed"
+    // Its newest release can't be planned: not installed, it isn't available;
+    // on disk it is as current as it can be (basecamp#595).
+    if (!s.available || (s.blocked && !s.installed)) return "unavailable"
+    if (s.status !== Types.InstallStatus.Installed && !s.blocked && (s.installed || s.hovered)) return "action"
+    return ""
+}
+
 // On disk, put there by the person, and not the shell.
 function canUninstall(row) {
     return !!row && row.installType === "user" && row.name !== "main_ui"
 }
 
 // Its row offers to install it, from a repository: not with nothing for this
-// platform, nor while an install of it runs.
+// platform, nor while an install of it runs, nor once its uninstall is
+// approved, nor when its newest release can't be planned (`blocked`: its
+// details say why, and take an older one).
 function offersInstall(row) {
-    return !!row && (row.repositoryUrl || "").length > 0
+    return !!row && (row.repositoryUrl || "").length > 0 && row.blocked !== true
+        && !removing(row.installStage)
         && (row.rowAction === Types.RowAction.Install || row.rowAction === Types.RowAction.Retry)
 }
