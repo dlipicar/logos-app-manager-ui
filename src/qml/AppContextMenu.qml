@@ -4,6 +4,7 @@ import Logos.Controls
 import Logos.Theme
 
 import "AppActions.js" as AppActions
+import "Installer/Stages.js" as Stages
 import "Installer/Types.js" as Types
 
 LogosMenu {
@@ -12,10 +13,10 @@ LogosMenu {
     objectName: "appContextMenu"
 
     // Plain object snapshot of the row: name, displayName, repositoryUrl,
-    // isInstalled, installStage, installStatus, installType, rowAction. Set by openFor(),
-    // or by the delegate as its contextFor opens it — never bound to a
-    // delegate's `model`, which would dangle once the row scrolls out from
-    // under an open menu.
+    // isInstalled, installStage, installStatus, installType, rowAction, blocked.
+    // Set by openFor(), or by the delegate as its contextFor opens it and as
+    // its app changes while open — never bound to a delegate's `model`, which
+    // would dangle once the row scrolls out from under an open menu.
     property var appData: ({})
 
     signal openRequested(string name, string repositoryUrl)
@@ -42,9 +43,9 @@ LogosMenu {
             (root.appData && root.appData.installStage !== undefined)
                 ? root.appData.installStage
                 : Types.InstallStage.None
-        // An uninstall waits out an install of it. Disabled rather than
-        // hidden, so the item doesn't jump around mid-install.
-        readonly property bool rowBusy: AppActions.busy(d.rowStage)
+        // An uninstall waits out an install of it, and is asked for once.
+        // Disabled rather than hidden, so the item doesn't jump around.
+        readonly property bool rowBusy: AppActions.busy(d.rowStage) || Stages.removing(d.rowStage)
         readonly property bool canUninstall: AppActions.canUninstall(root.appData)
     }
 
@@ -53,6 +54,8 @@ LogosMenu {
         text: qsTr("Open")
         visible: d.rowInstalled
         height: visible ? implicitHeight : 0
+        // Not while it is being removed.
+        enabled: AppActions.canOpen(d.rowInstalled, d.rowStage)
         onTriggered: root.openRequested(d.rowName, d.rowRepositoryUrl)
     }
 

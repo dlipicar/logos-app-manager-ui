@@ -31,9 +31,11 @@ The view never installs anything, and never sees an approval.
    approved, installs them in order, and checks each on disk.
 
 The view gets back only how it ended (`finished`), and the tiles show each
-download and install as it happens. One install runs at a time: an app asked
+download and install as it happens. One change runs at a time: an app asked
 for meanwhile is put to Basecamp at once, says Queued, and installs at its
-turn; Basecamp asks again first if what it was planned over changed.
+turn; an uninstall likewise says Uninstall queued, then Uninstalling…, and
+the app still opens till then. Basecamp asks again first if what it was
+planned over changed.
 
 Who signed what, in the details, is Basecamp's install dialog's judgement and
 words (the library's `Trust.h` and `Trust.js`), on the keyring package_manager

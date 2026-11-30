@@ -43,6 +43,38 @@ ItemDelegate {
                 ? root.appData.planInstallStage
                 : Types.InstallStage.None
         readonly property bool isInstalling: AppActions.busy(d.installStage)
+        // An uninstall approved, waiting its turn or being removed.
+        readonly property bool isRemoving: Stages.removing(d.installStage)
+        // What the badge says (AppActions.badge()).
+        readonly property string badge: AppActions.badge({
+            available: d.isAvailable, installed: d.isInstalled,
+            blocked: !!root.appData && root.appData.blocked === true,
+            stage: d.installStage, status: d.installStatus,
+            hasProgress: d.hasProgress, findingPeers: d.findingPeers, hovered: root.hovered || Theme.touch })
+        function badgeText() {
+            switch (d.badge) {
+            case "unavailable": return Stages.actionWord(Types.RowAction.NotAvailable)
+            case "progress":    return Downloads.progressLabel(d.dlReceived, d.dlTotal)
+            case "peers":       return Stages.findingPeersWord()
+            case "queued":      return Stages.stageWord(Types.InstallStage.Queued)
+            case "removing":    return Stages.stageWord(d.installStage)
+            // The stage's word, as the details say it.
+            case "installing":  return Stages.stageWord(d.shownStage)
+            case "failed":      return Stages.stageWord(Types.InstallStage.Failed)
+            case "action":      return Stages.actionWord(d.statusAction)
+            }
+            return ""
+        }
+        function badgeColor() {
+            switch (d.badge) {
+            case "unavailable": return Theme.palette.textTertiary
+            case "failed":      return Theme.palette.error
+            case "action":      return d.statusAction === Types.RowAction.Install ? Theme.palette.accentOrange
+                                                                             : Theme.palette.info
+            case "":            return Theme.palette.accentOrange
+            }
+            return Theme.palette.warning
+        }
         // What the badge offers for the app's status.
         readonly property int statusAction:
             d.installStatus === Types.InstallStatus.UpgradeAvailable   ? Types.RowAction.Upgrade
@@ -52,21 +84,24 @@ ItemDelegate {
 
         // Live download bytes. Only meaningful during Downloading; the
         // stages either side of it have no byte count, so the badge falls
-        // back to "Installing…" there rather than freezing on a number.
+        // back to the stage's word there rather than freezing on a number.
         readonly property real dlReceived:
             root.appData ? (root.appData.planDownloadReceived || 0) : 0
         readonly property real dlTotal:
             root.appData ? (root.appData.planDownloadTotal || 0) : 0
         readonly property bool downloadDone: d.dlTotal > 0 && d.dlReceived >= d.dlTotal
+        // The stage it says (AppActions.shownStage()), and its source only
+        // while that is Downloading.
+        readonly property int shownStage: AppActions.shownStage(d.installStage, d.dlReceived, d.dlTotal)
         readonly property string transport: root.appData ? (root.appData.planDownloadTransport || "") : ""
-        readonly property string transportCaption: d.installStage === Types.InstallStage.Downloading
+        readonly property string transportCaption: d.shownStage === Types.InstallStage.Downloading
             ? Downloads.transportCaption(d.transport, root.appData && root.appData.planDownloadFellBack)
             : ""
         // The badge's tooltip while downloading: where the bytes come from.
         readonly property string downloadToolTip: d.findingPeers
             ? qsTr("Finding peers on Logos Storage that have this app")
             : d.transportCaption
-        readonly property string badgeIconName: d.installStage === Types.InstallStage.Downloading
+        readonly property string badgeIconName: d.shownStage === Types.InstallStage.Downloading
             ? Downloads.transportIconName(d.transport) : ""
         readonly property url badgeIcon: d.badgeIconName ? LogosIcons[d.badgeIconName] : ""
         // The badge's icon: 12px, and 4px spacing.
@@ -109,6 +144,7 @@ ItemDelegate {
 
         // The menu's Uninstall, shown before any right-click.
         readonly property bool canUninstall: AppActions.canUninstall(root.appData) && !d.isInstalling
+                                             && !d.isRemoving
 
         // See AppGridDelegate — snapshot rather than hand `model` to the menu.
         function snapshot() {
@@ -121,7 +157,19 @@ ItemDelegate {
                 installStatus: d.installStatus,
                 installType:   d.installType,
                 rowAction:     root.appData ? root.appData.rowAction : undefined,
+                blocked:       !!root.appData && root.appData.blocked === true,
             };
+        }
+        // An open menu, sliding in included, takes a new copy as its app
+        // changes, while this delegate still shows that app. It kept the one
+        // it opened with: Open stayed enabled once the uninstall it waited
+        // for began.
+        readonly property var menuRow: d.snapshot()
+        onMenuRowChanged: {
+            const shown = contextMenu.appData
+            if (contextMenu.visible && shown.name === d.menuRow.name
+                    && shown.repositoryUrl === d.menuRow.repositoryUrl)
+                contextMenu.appData = d.menuRow
         }
     }
 
@@ -134,7 +182,7 @@ ItemDelegate {
     AppContextMenu {
         id: contextMenu
         contextFor: root
-        onAboutToShow: appData = d.snapshot()
+        onAboutToShow: appData = d.menuRow
         onOpenRequested:      (name, repo) => root.openRequested(name)
         onDetailsRequested:   (name, repo) => root.detailsRequested(name, repo)
         onInstallRequested:   (name, repo) => root.installRequested(name, repo)
@@ -239,29 +287,9 @@ ItemDelegate {
             Layout.alignment: Qt.AlignVCenter
             // Installed-but-stale states stay visible; NotInstalled only on
             // hover, or always where nothing hovers.
-            visible: !d.isAvailable
-                     || d.isInstalling
-                     || d.installStage === Types.InstallStage.Failed
-                     || (d.installStatus !== Types.InstallStatus.Installed
-                         && (d.isInstalled || root.hovered || Theme.touch))
-            // While bytes are moving the badge counts them; the rest of the
-            // install (verify, install) has no byte count, so it reverts to
-            // the plain label instead of parking at 100%.
-            text: !d.isAvailable    ? Stages.actionWord(Types.RowAction.NotAvailable)
-                : d.hasProgress     ? Downloads.progressLabel(d.dlReceived, d.dlTotal)
-                : d.findingPeers    ? Stages.findingPeersWord()
-                // Waiting its turn: Basecamp asks about it once the install before it ends.
-                : d.installStage === Types.InstallStage.Queued ? Stages.stageWord(Types.InstallStage.Queued)
-                : d.isInstalling    ? Stages.stageWord(Types.InstallStage.Installing)
-                : d.installStage === Types.InstallStage.Failed ? Stages.stageWord(Types.InstallStage.Failed)
-                : Stages.actionWord(d.statusAction)
-            color: !d.isAvailable                                      ? Theme.palette.textTertiary
-                 : d.isInstalling                                      ? Theme.palette.warning
-                 : d.installStage === Types.InstallStage.Failed              ? Theme.palette.error
-                 : d.installStatus === Types.InstallStatus.UpgradeAvailable      ? Theme.palette.info
-                 : d.installStatus === Types.InstallStatus.DowngradeAvailable    ? Theme.palette.info
-                 : d.installStatus === Types.InstallStatus.DifferentHash         ? Theme.palette.info
-                                                                       : Theme.palette.accentOrange
+            visible: d.badge !== ""
+            text: d.badgeText()
+            color: d.badgeColor()
             backgroundColor: Theme.palette.surfaceRaised
 
             LogosProgressBar {

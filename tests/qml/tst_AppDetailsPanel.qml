@@ -205,6 +205,104 @@ TestCase {
         compare(find(page, "appManager.details.footer").text, "Queued")
     }
 
+    // An uninstall approved for its turn (basecamp#593): the details say so,
+    // Uninstall isn't offered again, and the app still opens till then.
+    function test_an_uninstall_waiting_its_turn_says_so_and_still_opens() {
+        const page = makePage(Rows.installed("wallet_ui", {
+            installedVersion: "1.0.0", rowAction: Types.RowAction.NoOp,
+            planInstallStage: Types.InstallStage.UninstallQueued, availableVersions: versions(),
+            packages: [self({ installedVersion: "1.0.0", rowAction: Types.RowAction.NoOp })],
+        }))
+        compare(find(page, "appManager.details.footer").text, "Uninstall queued")
+        compare(find(page, "appManager.details.uninstall").visible, false)
+        // Nor anything else asked of it: the uninstall goes first.
+        const upgrading = makePage(Rows.installed("wallet_ui", {
+            installedVersion: "1.0.0", rowAction: Types.RowAction.Upgrade,
+            planInstallStage: Types.InstallStage.UninstallQueued, availableVersions: versions(),
+            packages: [self({ installedVersion: "1.0.0", rowAction: Types.RowAction.Upgrade })],
+        }))
+        const action = find(upgrading, "appManager.details.action")
+        verify(action.visible)
+        compare(action.enabled, false)
+        const open = find(page, "appManager.details.open")
+        verify(open.visible)
+        verify(open.enabled)
+    }
+
+    // An uninstall approved for an app whose newest can't be planned: the
+    // details say the uninstall, not the conflict. They said the conflict.
+    function test_an_uninstall_comes_before_a_conflict() {
+        const page = makePage(Rows.installed("wallet_ui", {
+            installedVersion: "1.0.0", rowAction: Types.RowAction.Upgrade, availableVersions: versions(),
+            planInstallStage: Types.InstallStage.UninstallQueued,
+            packages: [self({ installedVersion: "1.0.0", rowAction: Types.RowAction.Upgrade }),
+                       pkg("signer", { conflict: true })],
+        }))
+        const footer = find(page, "appManager.details.footer")
+        verify(footer.visible)
+        compare(footer.text, "Uninstall queued")
+        compare(find(page, "appManager.details.resolutionBanner").visible, false)
+        // Nothing about it can be changed meanwhile.
+        compare(find(find(page, "appManager.details.package.wallet_ui"), "packageRow.versionPicker").enabled,
+                false)
+    }
+
+    // Being removed it doesn't open; waiting its turn it does.
+    function test_open_waits_out_only_the_removal_itself() {
+        const removing = makePage(Rows.installed("wallet_ui", {
+            installedVersion: "1.0.0", rowAction: Types.RowAction.NoOp, availableVersions: versions(),
+            planInstallStage: Types.InstallStage.Uninstalling,
+            packages: [self({ installedVersion: "1.0.0", rowAction: Types.RowAction.NoOp })],
+        }))
+        const open = find(removing, "appManager.details.open")
+        verify(open.visible)
+        compare(open.enabled, false)
+        compare(find(removing, "appManager.details.footer").text, "Uninstalling…")
+    }
+
+    // Two packages can't be planned, one with nothing more to say: both are
+    // named. Only the first was.
+    function test_every_package_that_cannot_be_planned_is_named() {
+        const needs = [{ name: "wallet_ui", displayName: "Wallet", version: "2.0.0", range: ">=2.0.0",
+                         anyRelease: false, chosen: false }]
+        const page = makePage(wallet([self(),
+            pkg("signer", { displayName: "Signer", conflict: true, conflictCause: "missing",
+                            newestVersion: "1.0.0", newestIn: "Logos", needs: needs }),
+            pkg("keys", { displayName: "Keys", conflict: true })]))
+        compare(find(page, "appManager.details.resolutionBanner").text,
+                "Wallet 2.0.0 needs Signer 2.0.0 or newer. The newest in Logos is 1.0.0.\nKeys couldn't be resolved.")
+    }
+
+    // What a catalog says is shown as it is written, never as markup.
+    function test_conflict_words_are_plain_text() {
+        const needs = [{ name: "wallet_ui", displayName: "Wallet", version: "2.0.0", range: ">=2.0.0",
+                         anyRelease: false, chosen: false }]
+        const page = makePage(wallet([self(),
+            pkg("signer", { displayName: "<b>Signer</b>", conflict: true, conflictCause: "missing",
+                            newestVersion: "1.0.0", newestIn: "Logos", needs: needs })]))
+        const banner = find(page, "appManager.details.resolutionBanner")
+        verify(banner.text.indexOf("<b>Signer</b>") >= 0, banner.text)
+        compare(banner.textFormat, Text.PlainText)
+    }
+
+    // An install under way whose newest can't be planned (the catalog
+    // changed under it): the details say how it goes, as its tile does.
+    function test_an_install_comes_before_a_conflict() {
+        const page = makePage(wallet([self(), pkg("signer", { conflict: true })],
+                                     { planInstallStage: Types.InstallStage.Installing }))
+        const footer = find(page, "appManager.details.footer")
+        verify(footer.visible)
+        compare(footer.text, "Installing…")
+        compare(find(page, "appManager.details.resolutionBanner").visible, false)
+    }
+
+    // Its bytes all in, it is being checked and installed.
+    function test_an_install_whose_bytes_are_in_says_installing() {
+        const page = makePage(wallet([self()], { planInstallStage: Types.InstallStage.Downloading,
+                                                 planDownloadReceived: 4096, planDownloadTotal: 4096 }))
+        compare(find(page, "appManager.details.action").text, "Installing…")
+    }
+
     function test_a_failed_install_says_why_and_offers_retry() {
         const page = makePage(Rows.app("wallet_ui", {
             installStatus: Types.InstallStatus.Failed, rowAction: Types.RowAction.Retry,
@@ -543,6 +641,29 @@ TestCase {
             downloadTotal: 4, downloadTransport: "http", downloadFellBack: true })]))
         compare(find(find(page, "appManager.details.package.signer"), "packageRow.transport").text,
                 "via GitHub · Logos Storage didn't have it")
+    }
+
+    // Why it can't be planned, in words: who needs which version of what
+    // (basecamp#595). It said only that something couldn't be resolved.
+    function test_a_conflict_says_who_needs_what() {
+        const needs = [{ name: "chat_ui", displayName: "Chat", version: "0.4.0", range: ">=0.4.0",
+                         anyRelease: false, chosen: false },
+                       { name: "chat_module", displayName: "Chat Module", version: "0.4.0",
+                         range: ">=0.4.0", anyRelease: false, chosen: false }]
+        const page = makePage(wallet([self(), pkg("delivery_module", {
+            displayName: "Delivery Module", conflict: true, conflictCause: "missing",
+            newestVersion: "0.3.3", newestIn: "Logos", needs: needs })]))
+        compare(find(page, "appManager.details.resolutionBanner").text,
+                "Chat 0.4.0 and Chat Module 0.4.0 need Delivery Module 0.4.0 or newer. "
+                + "The newest in Logos is 0.3.3.")
+        compare(find(page, "appManager.details.action").enabled, false)
+    }
+
+    // Nothing more to say: the words it always had.
+    function test_a_conflict_without_reasons_keeps_the_general_words() {
+        const page = makePage(wallet([self(), pkg("signer", { conflict: true })]))
+        compare(find(page, "appManager.details.resolutionBanner").text,
+                "Some required packages could not be resolved. Adjust versions or check your repositories.")
     }
 
     function test_a_package_no_repository_has_is_said() {

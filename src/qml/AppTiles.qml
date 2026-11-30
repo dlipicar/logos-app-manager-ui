@@ -2,6 +2,7 @@ import QtQuick
 
 import Logos.Theme
 
+import "AppActions.js" as AppActions
 import "Installer/Types.js" as Types
 
 // The apps, section by section: each section's row spans the width, so its
@@ -63,7 +64,8 @@ Flow {
                     appData: cell.row
                     onAppClicked: (name, repositoryUrl) =>
                         root.appClicked(name, repositoryUrl,
-                                       cell.row.installStatus === Types.InstallStatus.Installed)
+                                       cell.row.installStatus === Types.InstallStatus.Installed
+                                       && AppActions.canOpen(true, cell.row.planInstallStage))
                     onOpenRequested: (name) => root.openRequested(name)
                     onDetailsRequested: (name, repositoryUrl) => root.detailsRequested(name, repositoryUrl)
                     onInstallRequested: (name, repositoryUrl) => root.installRequested(name, repositoryUrl)
@@ -78,7 +80,8 @@ Flow {
                     appData: cell.row
                     onAppClicked: (name, repositoryUrl) =>
                         root.appClicked(name, repositoryUrl,
-                                       cell.row.installStatus === Types.InstallStatus.Installed)
+                                       cell.row.installStatus === Types.InstallStatus.Installed
+                                       && AppActions.canOpen(true, cell.row.planInstallStage))
                     onOpenRequested: (name) => root.openRequested(name)
                     onDetailsRequested: (name, repositoryUrl) => root.detailsRequested(name, repositoryUrl)
                     onInstallRequested: (name, repositoryUrl) => root.installRequested(name, repositoryUrl)
