@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 
+import Logos.Controls
 import Logos.Icons
 import Logos.Theme
 
@@ -269,7 +270,7 @@ TestCase {
             pkg("signer", { displayName: "Signer", conflict: true, conflictCause: "missing",
                             newestVersion: "1.0.0", newestIn: "Logos", needs: needs }),
             pkg("keys", { displayName: "Keys", conflict: true })]))
-        compare(find(page, "appManager.details.resolutionBanner").text,
+        compare(find(page, "appManager.details.resolutionBanner").message,
                 "Wallet 2.0.0 needs Signer 2.0.0 or newer. The newest in Logos is 1.0.0.\nKeys couldn't be resolved.")
     }
 
@@ -281,8 +282,22 @@ TestCase {
             pkg("signer", { displayName: "<b>Signer</b>", conflict: true, conflictCause: "missing",
                             newestVersion: "1.0.0", newestIn: "Logos", needs: needs })]))
         const banner = find(page, "appManager.details.resolutionBanner")
-        verify(banner.text.indexOf("<b>Signer</b>") >= 0, banner.text)
-        compare(banner.textFormat, Text.PlainText)
+        verify(banner.message.indexOf("<b>Signer</b>") >= 0, banner.message)
+        compare(banner.messageItem.textFormat, TextEdit.PlainText)
+    }
+
+    // Why it can't be installed is the first thing under its name, not under
+    // its packages where it went unseen (basecamp#595).
+    function test_why_it_cannot_be_installed_comes_first() {
+        const page = makePage(wallet([self(), pkg("signer", { conflict: true })],
+                                     { description: "Send and receive." }))
+        const banner = find(page, "appManager.details.resolutionBanner")
+        verify(banner.visible)
+        compare(banner.severity, LogosNotice.Warning)
+        const top = item => item.mapToItem(page, 0, 0).y
+        verify(top(banner) > top(find(page, "appManager.details.trust")))
+        verify(top(banner) < top(find(page, "appManager.details.description")))
+        verify(top(banner) < top(find(page, "appManager.details.packages")))
     }
 
     // An install under way whose newest can't be planned (the catalog
@@ -653,7 +668,7 @@ TestCase {
         const page = makePage(wallet([self(), pkg("delivery_module", {
             displayName: "Delivery Module", conflict: true, conflictCause: "missing",
             newestVersion: "0.3.3", newestIn: "Logos", needs: needs })]))
-        compare(find(page, "appManager.details.resolutionBanner").text,
+        compare(find(page, "appManager.details.resolutionBanner").message,
                 "Chat 0.4.0 and Chat Module 0.4.0 need Delivery Module 0.4.0 or newer. "
                 + "The newest in Logos is 0.3.3.")
         compare(find(page, "appManager.details.action").enabled, false)
@@ -662,7 +677,7 @@ TestCase {
     // Nothing more to say: the words it always had.
     function test_a_conflict_without_reasons_keeps_the_general_words() {
         const page = makePage(wallet([self(), pkg("signer", { conflict: true })]))
-        compare(find(page, "appManager.details.resolutionBanner").text,
+        compare(find(page, "appManager.details.resolutionBanner").message,
                 "Some required packages could not be resolved. Adjust versions or check your repositories.")
     }
 

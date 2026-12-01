@@ -376,13 +376,22 @@ TestCase {
     }
 
     // What its badge would offer can't be planned (basecamp#595): on disk it
-    // offers nothing, and not installed it isn't available. It offered an
-    // Upgrade whose button was disabled.
+    // says it can't, muted, and not installed it isn't available. It offered
+    // an Upgrade whose button was disabled, then nothing, as if current.
     function test_a_blocked_app_offers_nothing_it_cannot_do() {
-        var installed = gridTile({
+        var installed = findByObjectName(gridTile({
             isInstalled: true, installStatus: Types.InstallStatus.UpgradeAvailable, blocked: true,
-        });
-        compare(findByObjectName(installed, "appGridStateBadge").visible, false);
+        }), "appGridStateBadge");
+        verify(installed.visible);
+        compare(installed.text, "Can't upgrade");
+        verify(Qt.colorEqual(installed.color, Theme.palette.textTertiary), installed.color);
+        compare(findByObjectName(gridTile({
+            isInstalled: true, installStatus: Types.InstallStatus.DowngradeAvailable, blocked: true,
+        }), "appGridStateBadge").text, "Can't downgrade");
+        // Current, it has nothing to move to.
+        compare(findByObjectName(gridTile({
+            isInstalled: true, installStatus: Types.InstallStatus.Installed, blocked: true,
+        }), "appGridStateBadge").visible, false);
         var unblocked = gridTile({
             isInstalled: true, installStatus: Types.InstallStatus.UpgradeAvailable, blocked: false,
         });
@@ -400,7 +409,7 @@ TestCase {
         var row = createTemporaryObject(listDelegateComp, testCase.Window.window.contentItem, {
             width: 600, height: 56, appData: data,
         });
-        compare(findByObjectName(row, "appListStateBadge").visible, false);
+        compare(findByObjectName(row, "appListStateBadge").text, "Can't upgrade");
         data.isInstalled = false;
         data.installStatus = Types.InstallStatus.NotInstalled;
         row = createTemporaryObject(listDelegateComp, testCase.Window.window.contentItem, {

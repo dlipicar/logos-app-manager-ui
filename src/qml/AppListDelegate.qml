@@ -54,6 +54,7 @@ ItemDelegate {
         function badgeText() {
             switch (d.badge) {
             case "unavailable": return Stages.actionWord(Types.RowAction.NotAvailable)
+            case "blocked":     return Stages.blockedWord(d.statusAction)
             case "progress":    return Downloads.progressLabel(d.dlReceived, d.dlTotal)
             case "peers":       return Stages.findingPeersWord()
             case "queued":      return Stages.stageWord(Types.InstallStage.Queued)
@@ -67,7 +68,8 @@ ItemDelegate {
         }
         function badgeColor() {
             switch (d.badge) {
-            case "unavailable": return Theme.palette.textTertiary
+            case "unavailable":
+            case "blocked":     return Theme.palette.textTertiary
             case "failed":      return Theme.palette.error
             case "action":      return d.statusAction === Types.RowAction.Install ? Theme.palette.accentOrange
                                                                              : Theme.palette.info
