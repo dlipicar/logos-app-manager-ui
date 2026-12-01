@@ -94,17 +94,8 @@ Rectangle {
         // satisfy what asks for it: Basecamp would refuse the plan.
         readonly property var blocking: required.filter(p => !p.found || p.conflict === true)
         readonly property bool unresolved: blocking.length > 0
-        // Why, for each: who asks which version of what (basecamp#595); one
-        // with nothing more to say is still named.
-        readonly property string unresolvedText: {
-            const why = blocking.map(p => Availability.conflictText(p))
-            if (why.every(t => t.length === 0))
-                return qsTr("Some required packages could not be resolved. "
-                            + "Adjust versions or check your repositories.")
-            return blocking.map((p, i) => why[i]
-                                || Stages.fill(qsTr("%1 couldn't be resolved."), p.displayName || p.name))
-                           .join("\n")
-        }
+        // Why, for each: who asks which version of what (basecamp#595).
+        readonly property string unresolvedText: Availability.blockedText(blocking)
         // Another install is bringing one of them: wait for it.
         readonly property bool waiting: !installing && installingCount > 0
         // An optional package ticked, or what comes with one, would change, or
@@ -263,6 +254,19 @@ Rectangle {
                     }
                 }
 
+                // ─── Why it can't be installed: first, not under the packages ───
+                LogosNotice {
+                    objectName: "appManager.details.resolutionBanner"
+                    Layout.fillWidth: true
+                    // An install or uninstall under way says so instead: what is
+                    // under way comes before what can't be done.
+                    shown: !d.failed && d.unresolved && !d.removing && !d.installing
+                    severity: LogosNotice.Warning
+                    message: d.unresolvedText
+                    // A long range has no spaces to break at.
+                    messageItem.wrapMode: TextEdit.Wrap
+                }
+
                 // ─── Description ───
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -411,19 +415,6 @@ Rectangle {
                 }
 
                 // ─── What installing it does ───
-                LogosText {
-                    objectName: "appManager.details.resolutionBanner"
-                    Layout.fillWidth: true
-                    // An install or uninstall under way says so instead: what is
-                    // under way comes before what can't be done.
-                    visible: !d.failed && d.unresolved && !d.removing && !d.installing
-                    // A long range has no spaces to break at.
-                    wrapMode: Text.Wrap
-                    font.pixelSize: Theme.typography.secondaryText
-                    color: Theme.palette.warning
-                    text: d.unresolvedText
-                }
-
                 LogosText {
                     objectName: "appManager.details.footer"
                     Layout.fillWidth: true

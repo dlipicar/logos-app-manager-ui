@@ -32,9 +32,10 @@ function shownStage(stage, received, total) {
 
 // What a tile's or a list row's badge says: what is happening first (an
 // uninstall; an install, by its bytes or its stage), then a failure, then
-// whether it can be installed at all, then what installing it would do. A
-// prospect never hides what is under way. `s`: {available, installed,
-// blocked, stage, status, hasProgress, findingPeers, hovered}; "" for none.
+// whether it can be installed (or moved to its newest) at all, then what
+// installing it would do. A prospect never hides what is under way. `s`:
+// {available, installed, blocked, stage, status, hasProgress, findingPeers,
+// hovered}; "" for none.
 function badge(s) {
     if (removing(s.stage)) return "removing"
     if (busy(s.stage)) {
@@ -44,10 +45,11 @@ function badge(s) {
         return s.stage === Types.InstallStage.Queued ? "queued" : "installing"
     }
     if (s.stage === Types.InstallStage.Failed) return "failed"
-    // Its newest release can't be planned: not installed, it isn't available;
-    // on disk it is as current as it can be (basecamp#595).
+    // Its newest release can't be planned (basecamp#595): not installed, it
+    // isn't available; on disk, it can't move to it.
     if (!s.available || (s.blocked && !s.installed)) return "unavailable"
-    if (s.status !== Types.InstallStatus.Installed && !s.blocked && (s.installed || s.hovered)) return "action"
+    if (s.blocked && s.status !== Types.InstallStatus.Installed) return "blocked"
+    if (s.status !== Types.InstallStatus.Installed && (s.installed || s.hovered)) return "action"
     return ""
 }
 
