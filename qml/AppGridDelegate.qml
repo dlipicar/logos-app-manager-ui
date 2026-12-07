@@ -7,9 +7,9 @@ import Logos.Icons
 import Logos.Theme
 
 import "AppActions.js" as AppActions
-import "Installer/Downloads.js" as Downloads
-import "Installer/Stages.js" as Stages
-import "Installer/Types.js" as Types
+import "Downloads.js" as Downloads
+import "Stages.js" as Stages
+import "Types.js" as Types
 import "Icons.js" as Icons
 
 ItemDelegate {
@@ -33,7 +33,7 @@ ItemDelegate {
     QtObject {
         id: d
 
-        readonly property bool isInstalled: !!root.appData && root.appData.isInstalled !== false
+        readonly property bool isInstalled: !!root.appData && (root.appData.installed === true || root.appData.isInstalled === true)
         readonly property int installStatus:
             root.appData && root.appData.installStatus !== undefined
                 ? root.appData.installStatus

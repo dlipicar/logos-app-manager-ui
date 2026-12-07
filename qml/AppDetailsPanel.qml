@@ -8,10 +8,10 @@ import Logos.Layouts
 import Logos.Theme
 
 import "AppActions.js" as AppActions
-import "Installer/Availability.js" as Availability
-import "Installer/Downloads.js" as Downloads
-import "Installer/Stages.js" as Stages
-import "Installer/Types.js" as Types
+import "Availability.js" as Availability
+import "Downloads.js" as Downloads
+import "Stages.js" as Stages
+import "Types.js" as Types
 import "Icons.js" as Icons
 
 // One app, beside the list as Package Manager shows a package: what it is,
@@ -52,7 +52,7 @@ Rectangle {
         readonly property string name: app.name || ""
         readonly property string displayName: app.displayName || name
         readonly property string repositoryUrl: app.repositoryUrl || ""
-        readonly property bool installed: app.isInstalled === true
+        readonly property bool installed: app.installed === true || app.isInstalled === true
         readonly property string installedVersion: app.installedVersion || ""
 
         readonly property int stage: app.planInstallStage !== undefined

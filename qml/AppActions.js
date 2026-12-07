@@ -1,5 +1,5 @@
 .pragma library
-.import "Installer/Types.js" as Types
+.import "Types.js" as Types
 
 // What can be done with an app's row, as the backend allows it
 // (AppManager::install() and uninstall()): the tiles, their menu, the list

@@ -1,0 +1,264 @@
+; logos-app-manager-ui v2 — Canonical contract for `app_manager_ui_backend`
+; (AD-2, AD-4, §2.6, BC-C3, BC-C4, BC-C5, BC-C9).
+;
+; Runs in `logos-module-host` under `placement: "sandbox"` with `permissions: []`.
+; Filters strictly to UI apps carrying `id == "basecamp-app-meta"` (`ui/basecamp-app.cbor`).
+; All events are map-valued, end in `_event` (<= 128 ASCII bytes), and carry zero
+; `_sensitive` fields (BC-C3, IFC §1.5).
+
+_module = "app_manager_ui_backend"
+
+app_ui.error_code =
+  "not-connected" /
+  "not-found" /
+  "invalid-request" /
+  "cancelled" /
+  "trust-blocked" /
+  "operation-failed"
+
+app_ui.failure = {
+  code: app_ui.error_code,
+  ? message: tstr .size (1..512),
+}
+
+app_ui.source_kind = "lgx" / "nix"
+
+; Row in the `apps` list model: either a section header row (`section_header = true`)
+; or a UI application row (`section_header = false`, filtered to `basecamp-app-meta`).
+app_ui.app_row = {
+  section_header: bool,
+  section_key: tstr .size (0..512),
+  section_label: tstr .size (0..128),
+  name: tstr .size (0..128),
+  module_name: tstr .size (0..128),
+  display_name: tstr .size (0..128),
+  description: tstr .size (0..512),
+  category: tstr .size (0..64),
+  version: tstr .size (0..128),
+  installed_version: tstr .size (0..128),
+  manifest_digest: tstr .size (0..128),
+  repository_url: tstr .size (0..512),
+  repository_label: tstr .size (0..128),
+  source_key: tstr .size (0..512),
+  install_status: uint32,
+  install_stage: uint32,
+  row_action: uint32,
+  not_available_reason: uint32,
+  download_source: uint32,
+  installed: bool,
+  can_uninstall: bool,
+  update_available: bool,
+  size_bytes: uint64,
+  release_date: tstr .size (0..64),
+  download_received: uint64,
+  download_total: uint64,
+  download_transport: tstr .size (0..32),
+  download_fell_back: bool,
+  signer_kid: tstr .size (0..128),
+  signer_fingerprint: tstr .size (0..64),
+  trust_status: tstr .size (0..32),
+  claimed_signer_name: tstr .size (0..128),
+  icon_url: tstr .size (0..512),
+  main_qml: tstr .size (0..256),
+  error_message: tstr .size (0..512),
+}
+
+; --- Reactive View State (`LogosCborReplica` Q_PROPERTYs) ---
+
+app_ui.get_view_state_request = {}
+
+app_ui.get_view_state_response = {
+  loading: bool,
+  loaded: bool,
+  load_error: tstr .size (0..512),
+  online: bool,
+  download_source: tstr .size (0..64),
+  storage_state: tstr .size (0..64),
+  host_variant: tstr .size (0..64),
+  repositories_total: uint32,
+  enabled_repositories: uint32,
+  unreachable_repositories: [* tstr .size (1..128)],
+  categories: [* tstr .size (1..64)],
+  visible_apps: uint32,
+  total_apps: uint32,
+  available_apps: uint32,
+  search_text: tstr .size (0..256),
+  category: tstr .size (0..64),
+  install_state: uint32,
+  show_unavailable: bool,
+  selected_app_name: tstr .size (0..128),
+}
+
+app_ui.view_state_changed_event = {
+  ? loading: bool,
+  ? loaded: bool,
+  ? load_error: tstr .size (0..512),
+  ? online: bool,
+  ? download_source: tstr .size (0..64),
+  ? storage_state: tstr .size (0..64),
+  ? host_variant: tstr .size (0..64),
+  ? repositories_total: uint32,
+  ? enabled_repositories: uint32,
+  ? unreachable_repositories: [* tstr .size (1..128)],
+  ? categories: [* tstr .size (1..64)],
+  ? visible_apps: uint32,
+  ? total_apps: uint32,
+  ? available_apps: uint32,
+  ? search_text: tstr .size (0..256),
+  ? category: tstr .size (0..64),
+  ? install_state: uint32,
+  ? show_unavailable: bool,
+  ? selected_app_name: tstr .size (0..128),
+}
+
+; --- Reactive `apps` List Model (`lcn_ui_model.cddl` / `LogosCborListModel`) ---
+
+app_ui.apps_snapshot_request = {
+  ? offset: uint32,
+  ? limit: uint32,
+}
+
+app_ui.apps_snapshot_response = {
+  revision: uint64,
+  total: uint32,
+  rows: [* app_ui.app_row],
+}
+
+app_ui.apps_delta_op =
+  { op: "reset", rows: [* app_ui.app_row], total: uint32 } /
+  { op: "insert", index: uint32, rows: [* app_ui.app_row] } /
+  { op: "update", index: uint32, rows: [* app_ui.app_row], ? changed_fields: [* lcn_ui.field_name] } /
+  lcn_ui.remove_op
+
+app_ui.apps_delta_event = {
+  prev_revision: uint64,
+  new_revision: uint64,
+  ops: [* app_ui.apps_delta_op],
+}
+
+; --- Actions ---
+
+app_ui.refresh_request = {}
+
+app_ui.refresh_response =
+  { total_apps: uint32, visible_apps: uint32, loaded: bool } /
+  { failure: app_ui.failure }
+
+app_ui.install_app_request = {
+  name: tstr .size (1..128),
+  ? repository_url: tstr .size (0..512),
+  ? version: tstr .size (1..128),
+  ? source_kind: app_ui.source_kind,
+  ? storage: tstr .size (1..128),
+  ? object: bstr .size (1..4096),
+}
+
+app_ui.install_app_response =
+  { name: tstr .size (1..128), version: tstr .size (0..128), outcome: uint32 } /
+  { failure: app_ui.failure }
+
+app_ui.upgrade_app_request = {
+  name: tstr .size (1..128),
+  ? target_version: tstr .size (1..128),
+  ? repository_url: tstr .size (0..512),
+}
+
+app_ui.upgrade_app_response =
+  { name: tstr .size (1..128), version: tstr .size (0..128), outcome: uint32 } /
+  { failure: app_ui.failure }
+
+app_ui.uninstall_app_request = {
+  name: tstr .size (1..128),
+  ? repository_url: tstr .size (0..512),
+}
+
+app_ui.uninstall_app_response =
+  { name: tstr .size (1..128), outcome: uint32 } /
+  { failure: app_ui.failure }
+
+app_ui.launch_app_request = {
+  name: tstr .size (1..128),
+}
+
+app_ui.launch_app_response =
+  { launched: bool, handle: tstr .size (0..64) } /
+  { failure: app_ui.failure }
+
+app_ui.show_details_request = {
+  name: tstr .size (1..128),
+  ? repository_url: tstr .size (0..512),
+}
+
+app_ui.show_details_response =
+  {
+    row: app_ui.app_row,
+    dependencies: [* tstr .size (1..256)],
+    available_versions: [* tstr .size (1..128)],
+  } /
+  { failure: app_ui.failure }
+
+app_ui.close_details_request = {}
+
+app_ui.close_details_response = {
+  closed: bool,
+}
+
+app_ui.select_version_request = {
+  name: tstr .size (1..128),
+  ? repository_url: tstr .size (0..512),
+  version: tstr .size (1..128),
+}
+
+app_ui.select_version_response =
+  { selected: bool, version: tstr .size (1..128) } /
+  { failure: app_ui.failure }
+
+app_ui.set_optional_request = {
+  name: tstr .size (1..128),
+  selected: bool,
+}
+
+app_ui.set_optional_response = {
+  accepted: bool,
+}
+
+app_ui.set_filter_request = {
+  ? search_text: tstr .size (0..256),
+  ? category: tstr .size (0..64),
+  ? install_state: uint32,
+  ? show_unavailable: bool,
+}
+
+app_ui.set_filter_response = {
+  visible_apps: uint32,
+  total_apps: uint32,
+}
+
+; --- Typed Map-Valued Events (BC-C3 Compliant, Zero _sensitive Fields) ---
+
+app_ui.details_changed_event = {
+  name: tstr .size (0..128),
+  display_name: tstr .size (0..128),
+  version: tstr .size (0..128),
+  category: tstr .size (0..64),
+  trust_status: tstr .size (0..32),
+  signer_fingerprint: tstr .size (0..64),
+}
+
+app_ui.finished_event = {
+  name: tstr .size (1..128),
+  outcome: uint32,
+  error: tstr .size (0..512),
+}
+
+app_ui.change_ended_event = {
+  change: tstr .size (1..128),
+}
+
+app_ui.load_failed_event = {
+  error: tstr .size (1..512),
+}
+
+app_ui.search_requested_event = {
+  query: tstr .size (0..256),
+}

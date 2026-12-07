@@ -5,9 +5,9 @@ import Logos.Controls
 import Logos.Icons
 import Logos.Theme
 
-import "Installer/Downloads.js" as Downloads
-import "Installer/Stages.js" as Stages
-import "Installer/Types.js" as Types
+import "Downloads.js" as Downloads
+import "Stages.js" as Stages
+import "Types.js" as Types
 
 // One package an app brings, in its details, as Basecamp's install dialog
 // listed it: its name and state, the version it would install, picked here,

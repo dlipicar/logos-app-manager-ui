@@ -6,8 +6,8 @@ import Logos.Controls
 import Logos.Layouts
 import Logos.Theme
 
-import "Installer/Availability.js" as Availability
-import "Installer/Downloads.js" as Downloads
+import "Availability.js" as Availability
+import "Downloads.js" as Downloads
 
 // The App Manager's page: the apps of every repository, a section each, the
 // ones installed from a file last; categories beside them; search, the
@@ -31,9 +31,9 @@ Rectangle {
     function applySearch(query) { header.openSearch(query) }
 
     readonly property bool loading: !!backend && backend.loading === true
-    // The open app's details (the backend's `details`), and whether one is open.
-    readonly property var details: backend && backend.details ? backend.details : ({})
-    readonly property bool detailsOpen: (details.name || "").length > 0
+    // The open app's details (populated via showDetails / onDetailsChanged), and whether one is open.
+    property var details: ({})
+    readonly property bool detailsOpen: (details.name || (backend && backend.selectedAppName) || "").length > 0
     onDetailsOpenChanged: detailsPanel.panelOpen = detailsOpen
 
     QtObject {
@@ -52,14 +52,14 @@ Rectangle {
         // A category the catalog no longer has is no filter.
         onCategoriesChanged: if (categories.indexOf(category) < 0) category = "All"
 
-        readonly property int repositoryCount: root.backend ? root.backend.repositoryCount || 0 : 0
+        readonly property int repositoryCount: root.backend ? root.backend.repositoriesTotal || 0 : 0
         readonly property int enabledRepositoryCount:
-            root.backend ? root.backend.enabledRepositoryCount || 0 : 0
+            root.backend ? root.backend.enabledRepositories || 0 : 0
         readonly property var unreachableRepositories:
             root.backend && root.backend.unreachableRepositories ? root.backend.unreachableRepositories : []
-        readonly property int visibleCount: root.backend ? root.backend.visibleCount || 0 : 0
-        readonly property int appCount: root.backend ? root.backend.appCount || 0 : 0
-        readonly property int availableCount: root.backend ? root.backend.availableCount || 0 : 0
+        readonly property int visibleCount: root.backend ? root.backend.visibleApps || 0 : 0
+        readonly property int appCount: root.backend ? root.backend.totalApps || 0 : 0
+        readonly property int availableCount: root.backend ? root.backend.availableApps || 0 : 0
         readonly property string hostVariant: root.backend ? root.backend.hostVariant || "" : ""
         // The catalog's first read failed: nothing is known, not "none".
         readonly property bool loadFailed: !!root.backend && root.backend.loaded !== true
@@ -82,11 +82,13 @@ Rectangle {
         // The filters live in the backend, which narrows `apps`.
         function push() {
             const b = root.backend
-            if (!b) return
-            if (b.searchText !== searchText) b.pushSearchText(searchText)
-            if (b.category !== category) b.pushCategory(category)
-            if (b.installState !== installState) b.pushInstallState(installState)
-            if (b.showUnavailable !== showUnavailable) b.pushShowUnavailable(showUnavailable)
+            if (!b || typeof b.setFilter !== "function") return
+            b.setFilter({
+                search_text: searchText,
+                category: category,
+                install_state: installState,
+                show_unavailable: showUnavailable
+            })
         }
         onSearchTextChanged: push()
         onCategoryChanged: push()
@@ -97,7 +99,7 @@ Rectangle {
         // upgrading or reinstalling it brings, as the Add Application dialog did.
         function activate(name, repositoryUrl, current) {
             if (current) root.openRequested(name)
-            else if (root.backend) root.backend.showDetails(name, repositoryUrl)
+            else if (root.backend) root.backend.showDetails({ name: name, repository_url: repositoryUrl || "" })
         }
 
         // Left for another section or app: the details close, their picks
@@ -119,11 +121,17 @@ Rectangle {
         detailsPanel.panelOpen = root.detailsOpen
     }
 
-    // Another app's apps.search, in the field as if typed.
+    // Another app's apps.search, in the field as if typed, plus details updates.
     Connections {
         target: root.backend
         ignoreUnknownSignals: true
-        function onSearchRequested(query) { header.openSearch(query) }
+        function onSearchRequested(ev) {
+            const query = ev && ev.query !== undefined ? ev.query : (typeof ev === "string" ? ev : "")
+            header.openSearch(query)
+        }
+        function onDetailsChanged(ev) {
+            root.details = ev && ev.name ? ev : ({})
+        }
     }
 
     color: Theme.palette.background
@@ -252,18 +260,21 @@ Rectangle {
                 // The way back is the page header's: no bar of its own.
                 backInHost: true
                 onPanelOpenChanged: if (!panelOpen && root.detailsOpen && root.backend)
-                                        root.backend.closeDetails()
+                                        root.backend.closeDetails({})
 
                 panel: AppDetailsPanel {
                     showHeader: !detailsPanel.showingPanel
                     app: root.details
                     onCloseRequested: detailsPanel.panelOpen = false
                     onOpenRequested: (name) => root.openRequested(name)
-                    onInstallRequested: (name, repositoryUrl) => root.backend.install(name, repositoryUrl)
-                    onUninstallRequested: (name, repositoryUrl) => root.backend.uninstall(name, repositoryUrl)
+                    onInstallRequested: (name, repositoryUrl) =>
+                        root.backend.installApp({ name: name, repository_url: repositoryUrl || "" })
+                    onUninstallRequested: (name, repositoryUrl) =>
+                        root.backend.uninstallApp({ name: name, repository_url: repositoryUrl || "" })
                     onVersionPicked: (name, repositoryUrl, version) =>
-                        root.backend.selectVersion(name, repositoryUrl, version)
-                    onOptionalToggled: (name, selected) => root.backend.setOptional(name, selected)
+                        root.backend.selectVersion({ name: name, repository_url: repositoryUrl || "", version: version })
+                    onOptionalToggled: (name, selected) =>
+                        root.backend.setOptional({ name: name, selected: selected })
                 }
 
                 // ─── Apps panel ───
@@ -292,7 +303,7 @@ Rectangle {
                             categories: d.categories
                             categoryIndex: d.categoryIndex
                             onCategorySelected: (index) => d.category = d.categories[index] || "All"
-                            onReloadClicked: if (root.backend) root.backend.refresh()
+                            onReloadClicked: if (root.backend) root.backend.refresh({})
                             onRepositoriesClicked: root.repositoriesRequested()
                             onViewModeChangeRequested: (mode) => d.viewMode = mode
                             onShowUnavailableRequested: (show) => d.showUnavailable = show
@@ -309,7 +320,7 @@ Rectangle {
                                 LogosButton {
                                     objectName: "appManager.loadErrorView.retry"
                                     text: qsTr("Try again")
-                                    onClicked: if (root.backend) root.backend.refresh()
+                                    onClicked: if (root.backend) root.backend.refresh({})
                                 }
                             ]
                         }
@@ -362,7 +373,7 @@ Rectangle {
                                 LogosButton {
                                     objectName: "appManager.unreachableView.retry"
                                     text: qsTr("Try again")
-                                    onClicked: if (root.backend) root.backend.refresh()
+                                    onClicked: if (root.backend) root.backend.refresh({})
                                 }
                             ]
                         }
@@ -417,11 +428,11 @@ Rectangle {
                                         d.activate(name, repositoryUrl, current)
                                     onOpenRequested: (name) => root.openRequested(name)
                                     onDetailsRequested: (name, repositoryUrl) =>
-                                        root.backend.showDetails(name, repositoryUrl)
+                                        root.backend.showDetails({ name: name, repository_url: repositoryUrl || "" })
                                     onInstallRequested: (name, repositoryUrl) =>
-                                        root.backend.install(name, repositoryUrl)
+                                        root.backend.installApp({ name: name, repository_url: repositoryUrl || "" })
                                     onUninstallRequested: (name, repositoryUrl) =>
-                                        root.backend.uninstall(name, repositoryUrl)
+                                        root.backend.uninstallApp({ name: name, repository_url: repositoryUrl || "" })
                                 }
 
                                 // Every section hides itself when the search

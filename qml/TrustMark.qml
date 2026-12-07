@@ -4,7 +4,7 @@ import Logos.Controls
 import Logos.Icons
 import Logos.Theme
 
-import "Installer/Trust.js" as Trust
+import "Trust.js" as Trust
 
 // Who signed a package, as Basecamp's install dialog marks it: a check or a
 // warning, its words (Trust.js) on hover or a tap.

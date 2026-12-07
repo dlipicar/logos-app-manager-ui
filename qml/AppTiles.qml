@@ -3,7 +3,7 @@ import QtQuick
 import Logos.Theme
 
 import "AppActions.js" as AppActions
-import "Installer/Types.js" as Types
+import "Types.js" as Types
 
 // The apps, section by section: each section's row spans the width, so its
 // apps start a line of their own under it, as tiles in a grid or as list
@@ -41,7 +41,7 @@ Flow {
         delegate: Loader {
             id: cell
             readonly property var row: model
-            readonly property bool isSection: row.kind === "section"
+            readonly property bool isSection: row.sectionHeader === true
             width: cell.isSection || d.isList ? root.width : d.gridCellWidth
             height: cell.isSection ? (cell.item ? cell.item.implicitHeight : 1)
                   : d.isList ? d.listRowHeight : d.gridCellHeight
@@ -51,8 +51,8 @@ Flow {
                 id: sectionRow
                 AppSectionHeader {
                     objectName: "appManager.section." + (cell.row.sectionKey || "")
-                    title: cell.row.sectionTitle || ""
-                    count: cell.row.sectionCount || 0
+                    title: cell.row.sectionLabel || ""
+                    count: 0
                     first: index === 0
                 }
             }

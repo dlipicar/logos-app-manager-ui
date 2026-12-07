@@ -11,7 +11,7 @@ Rectangle {
     id: root
     objectName: "appManager"
 
-    readonly property string moduleName: "app_manager_ui"
+    readonly property string moduleName: "app_manager_ui_backend"
     property var backend: logos.module(moduleName)
     // prefetch: the replica caches the roles before it reports rows, so a
     // tile never renders empty.
@@ -52,6 +52,10 @@ Rectangle {
         }
 
         function open(name) {
+            if (root.backend && typeof root.backend.launchApp === "function") {
+                root.backend.launchApp({ name: name })
+                return
+            }
             request("basecamp.apps.launch", { app: name }, qsTr("Couldn't open %1").arg(name))
         }
     }
@@ -82,14 +86,18 @@ Rectangle {
         target: root.backend
         ignoreUnknownSignals: true
         // outcome: 0 done, 1 cancelled, 2 failed.
-        function onFinished(name, outcome, error) {
+        function onFinished(ev) {
+            const name = ev && ev.name ? ev.name : ""
+            const outcome = ev && ev.outcome !== undefined ? ev.outcome : 0
+            const error = ev && ev.error ? ev.error : ""
             if (outcome === 2)
                 toast.show(qsTr("Something went wrong with %1").arg(name), error)
         }
         // A reload that failed keeps the list it had; the first load's
         // failure is the page's to say.
-        function onLoadFailed(error) {
-            if (root.backend.loaded)
+        function onLoadFailed(ev) {
+            const error = ev && ev.error ? ev.error : ""
+            if (root.backend && root.backend.loaded)
                 toast.show(qsTr("Couldn't reload the apps"),
                            qsTr("Couldn't read %1. The list is the one from before.").arg(error))
         }

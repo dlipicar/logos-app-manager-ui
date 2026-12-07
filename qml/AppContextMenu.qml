@@ -4,8 +4,8 @@ import Logos.Controls
 import Logos.Theme
 
 import "AppActions.js" as AppActions
-import "Installer/Stages.js" as Stages
-import "Installer/Types.js" as Types
+import "Stages.js" as Stages
+import "Types.js" as Types
 
 LogosMenu {
     id: root
@@ -38,7 +38,7 @@ LogosMenu {
         readonly property string rowRepositoryUrl:
             (root.appData && root.appData.repositoryUrl) ? root.appData.repositoryUrl : ""
         readonly property bool rowInstalled:
-            !!root.appData && root.appData.isInstalled === true
+            !!root.appData && (root.appData.installed === true || root.appData.isInstalled === true)
         readonly property int rowStage:
             (root.appData && root.appData.installStage !== undefined)
                 ? root.appData.installStage
