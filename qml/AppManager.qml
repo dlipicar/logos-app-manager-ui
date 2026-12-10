@@ -97,6 +97,10 @@ Rectangle {
                 toast.show(qsTr("The request for %1 was cancelled").arg(name), error)
             else if (ev.resolution === "expired")
                 toast.show(qsTr("Basecamp didn't answer in time about %1").arg(name), error)
+            else if (ev.resolution === "unknown")
+                toast.show(ev.kind === 3 ? qsTr("Basecamp can't say whether %1 was opened").arg(name)
+                                         : qsTr("Basecamp can't say what happened to the request for %1; the list shows what is installed").arg(name),
+                           error)
             else
                 toast.show(ev.kind === 3 ? qsTr("Couldn't open %1").arg(name)
                                          : qsTr("Something went wrong with %1").arg(name), error)

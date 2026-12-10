@@ -130,6 +130,7 @@ public:
     std::vector<std::pair<std::string, std::vector<std::uint8_t>>> invoked;
     std::vector<std::string> cancelled;
     std::map<std::string, IntentOutcomeRecord> outcomes;
+    std::map<std::string, logos::sdk::Failure> failures;  // no answer, or intents_module's failure answer
     Events events;
     int seq = 0;
 
@@ -155,6 +156,7 @@ public:
         return next();
     }
     logos::sdk::Result<IntentOutcomeRecord> getIntentResult(std::string_view handle, std::string_view) override {
+        if (auto f = failures.find(std::string(handle)); f != failures.end()) return logos::sdk::unexpected(f->second);
         auto it = outcomes.find(std::string(handle));
         if (it == outcomes.end()) return IntentOutcomeRecord{};
         return it->second;
@@ -397,6 +399,21 @@ void testRequests() {
         auto c = backend.cancel_request(inv, {.handle = un_ok->handle});
         CHECK((armOf<::app_ui::Cancel_request_response_AR_Map_cancelled>(c) != nullptr));
         CHECK(!intents.cancelled.empty() && intents.cancelled.back() == un_ok->handle);
+    }
+
+    // [Fable F2] intents_module no longer knows a request: the outcome is not known, never "failed", and the
+    // list is read again (the shell may have carried it out). A call with no answer changes nothing.
+    if (un_ok) {
+        intents.failures[un_ok->handle] = logos::sdk::Failure(logos::sdk::ErrorCode::Transport, "route ended");
+        if (intents.events.on_check) intents.events.on_check(un_ok->handle);
+        auto still = rowNamed(backend, inv, "chat-ui");
+        CHECK(still && still->request_state == 1);
+        const int before_unknown = pm.list_calls;
+        intents.failures[un_ok->handle] = logos::sdk::Failure(logos::sdk::ErrorCode::Module, "unknown-handle");
+        if (intents.events.on_check) intents.events.on_check(un_ok->handle);
+        auto lost = rowNamed(backend, inv, "chat-ui");
+        CHECK(lost && lost->request_state == 7 && lost->request_message.starts_with("outcome not known"));
+        CHECK(pm.list_calls > before_unknown);
     }
 
     // Control: no intents client, nothing asked; consent never fails open.
@@ -706,7 +723,9 @@ void testCAbiDlopen(const char* lib_path) {
                 if (!std::equal(got.begin(), got.end(), want.begin(), want.end())) return "a method root differs";
             }
             if (!subs || subs->items().size() != 1u) return "not the one changed event";
-            if (!pubs || !pubs->items().empty()) return "publishes";
+            // [Fable F1] Left out: an empty list would let the provider deliver nothing, the watch's hint
+            // included (RUNTIME l.2923-2925, l.2937).
+            if (pubs) return "limits the provider's events (publish_events)";
             return "";
         };
         CHECK(!g_establish_requests.empty());

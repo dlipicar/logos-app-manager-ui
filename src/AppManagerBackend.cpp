@@ -241,7 +241,10 @@ void AppManagerUiBackend::noteSettledLocked(const SettledRequest& settled) {
     else if (o.resolution == "denied") state = RequestState::Denied;
     else if (o.resolution == "cancelled") state = RequestState::Cancelled;
     else if (o.resolution == "expired") state = RequestState::Expired;
-    std::string message = o.approved ? std::string("approved") : (o.resolution.empty() ? "failed" : o.resolution);
+    else if (o.resolution == "unknown") state = RequestState::Unknown;
+    std::string message = o.approved                     ? std::string("approved")
+                          : state == RequestState::Unknown ? std::string("outcome not known")
+                          : (o.resolution.empty() ? "failed" : o.resolution);
     if (!o.error_message.empty()) message += ": " + o.error_message;
     else if (!o.error_code.empty()) message += ": " + o.error_code;
 
@@ -265,8 +268,10 @@ void AppManagerUiBackend::noteSettledLocked(const SettledRequest& settled) {
     ev.approved = o.approved;
     ev.error = truncate(!o.error_message.empty() ? o.error_message : o.error_code, 512);
     (void)svc_.publish("app_ui.request_settled_event", ev);
-    // An approved change is carried out by the shell; the watch brings what it changed.
-    if (pm_ && o.approved && r.kind != PendingRequest::Kind::Intent) (void)refreshLocked();
+    // An approved change is carried out by the shell; the watch brings what it changed. An outcome not
+    // known may have been carried out too: read again.
+    if (pm_ && (o.approved || state == RequestState::Unknown) && r.kind != PendingRequest::Kind::Intent)
+        (void)refreshLocked();
     else rebuildAndPublish();
 }
 
