@@ -149,6 +149,7 @@ private:
     ::logos::installer::CatalogClient catalog_;
     ::logos::installer::PackageRequester requests_;
     std::map<std::string, RowRequest> row_requests_;  // by app (package) name
+    std::map<std::string, std::string> launch_names_;  // a launch's handle -> the app it opens
     ::logos::view::CborListSource<::app_ui::App_row> apps_;
 
     bool loading_ = false;

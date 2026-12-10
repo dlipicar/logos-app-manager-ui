@@ -233,9 +233,14 @@ void AppManagerUiBackend::noteSettledLocked(const SettledRequest& settled) {
             row_requests_[r.package_name] = RowRequest{state, r.handle, truncate(message, 512)};
         }
     }
+    std::string name = r.package_name;
+    if (auto it = launch_names_.find(r.handle); it != launch_names_.end()) {
+        name = it->second;
+        launch_names_.erase(it);
+    }
     ::app_ui::Request_settled_event ev;
     ev.handle = truncate(r.handle, 128);
-    ev.name = truncate(r.package_name, 128);
+    ev.name = truncate(name, 128);
     ev.version = truncate(r.version, 128);
     ev.kind = static_cast<std::uint32_t>(r.kind);
     ev.resolution = truncate(o.resolution.empty() ? "failed" : o.resolution, 32);
@@ -610,6 +615,7 @@ Result<::app_ui::Launch_app_response> AppManagerUiBackend::launch_app(
     }));
     auto asked = requests_.requestIntent(kLaunchIntent, params);
     if (!asked) return makeFailureResp<Resp, Fail>(errorCodeOf(asked.error()), messageOf(asked.error(), "launch failed"));
+    launch_names_[asked->handle] = req.name;
     ::app_ui::Launch_app_response_AR_Map_handle ok;
     ok.handle = truncate(asked->handle, 128);
     Resp resp;

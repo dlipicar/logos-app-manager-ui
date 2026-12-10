@@ -381,6 +381,14 @@ void testRequests() {
         const auto* app = params ? params->find("app") : nullptr;
         CHECK(app && app->text_view() == "chat-ui");
     }
+    // Its outcome is pulled and it no longer waits (the event names the app it was to open).
+    if (l) {
+        intents.outcomes[l->handle] = IntentOutcomeRecord{.resolved = true, .approved = false, .resolution = "failed", .error_message = "no such app"};
+        const auto waiting_before = backend.get_view_state(inv, {});
+        if (intents.events.on_settled) intents.events.on_settled(l->handle);
+        const auto waiting_after = backend.get_view_state(inv, {});
+        CHECK(waiting_before && waiting_after && waiting_after->waiting_requests + 1 == waiting_before->waiting_requests);
+    }
 
     if (un_ok) {
         auto c = backend.cancel_request(inv, {.handle = un_ok->handle});
