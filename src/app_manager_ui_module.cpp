@@ -7,16 +7,13 @@
 namespace logos {
 namespace module LOGOS_SDK_HIDDEN {
 
-// The Package Manager reads go to `package_manager` [G988]. The intents_module instance and the catalog
-// (its binding's provider and locator) come from this backend's protected configuration only, which the
-// package does not declare yet (logos-module-builder's `mkLogosUiLgxPackage` passes no configuration to
-// `lcn-common describe` or `lcn-pkg pack`). Until it does, nothing names them: no request or launch is
-// raised (consent never fails open) and no catalog metadata is read.
+// [G1048] Where the routes go comes from this backend's protected configuration only
+// (`contracts/app_ui_config.cddl`): the intents_module instance, the catalog binding's provider and locator,
+// and the Package Manager instance when one is named. No name is typed here.
 ::logos::sdk::Result<std::unique_ptr<AppManagerUiBackendBase>> create_app_manager_ui_backend(
-    const ::logos::sdk::ModuleInit& init) {
-    ::logos::app_ui_backend::BackendSettings settings;
-    return std::unique_ptr<AppManagerUiBackendBase>(
-        ::logos::app_ui_backend::AppManagerUiBackend::create(init.services, settings));
+    const ::logos::sdk::ModuleInit& init, const ::app_ui_config::Config& config) {
+    return std::unique_ptr<AppManagerUiBackendBase>(::logos::app_ui_backend::AppManagerUiBackend::create(
+        init.services, ::logos::app_ui_backend::settingsOf(config)));
 }
 
 }  // namespace module

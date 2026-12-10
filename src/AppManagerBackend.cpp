@@ -73,28 +73,51 @@ std::string catalogErrorText(const CatalogClient::CatalogRead& read) {
 
 }  // namespace
 
+BackendSettings settingsOf(const ::app_ui_config::Config& config) {
+    BackendSettings settings;
+    settings.intents_provider = config.intents;
+    if (config.catalog) {
+        settings.catalog_provider = config.catalog->provider;
+        settings.catalog_locator = config.catalog->locator;
+    }
+    settings.package_manager_provider = config.package_manager;
+    return settings;
+}
+
 struct AppManagerUiBackend::OwnedClients {
     std::unique_ptr<RoutePackageManagerClient> pm;
     std::unique_ptr<RouteStorageFetchClient> storage_fetch;
     std::unique_ptr<RouteIntentsClient> intents;
 };
 
-std::unique_ptr<AppManagerUiBackend> AppManagerUiBackend::create(const ::logos::sdk::Services& svc,
-                                                                 const BackendSettings& settings) {
-    auto owned = std::make_unique<OwnedClients>();
-    RouteClientOptions at_pm;
-    at_pm.provider = ::logos::sdk::RouteProviderAddress{settings.package_manager_provider, std::nullopt};
-    owned->pm = std::make_unique<RoutePackageManagerClient>(svc, at_pm);
+RouteOptions routeOptionsOf(const BackendSettings& settings) {
+    RouteOptions routes;
+    if (settings.package_manager_provider) {
+        routes.package_manager.provider =
+            ::logos::sdk::RouteProviderAddress{*settings.package_manager_provider, std::nullopt};
+    }
     if (settings.catalog_provider && !settings.catalog_locator.empty()) {
         RouteClientOptions at_store;
         at_store.provider = ::logos::sdk::RouteProviderAddress{*settings.catalog_provider, std::nullopt};
-        owned->storage_fetch = std::make_unique<RouteStorageFetchClient>(svc, at_store);
+        routes.storage_fetch = at_store;
     }
     if (settings.intents_provider) {
         RouteClientOptions at_intents;
         at_intents.provider = ::logos::sdk::RouteProviderAddress{*settings.intents_provider, std::nullopt};
+        routes.intents = at_intents;
+    }
+    return routes;
+}
+
+std::unique_ptr<AppManagerUiBackend> AppManagerUiBackend::create(const ::logos::sdk::Services& svc,
+                                                                 const BackendSettings& settings) {
+    const RouteOptions routes = routeOptionsOf(settings);
+    auto owned = std::make_unique<OwnedClients>();
+    owned->pm = std::make_unique<RoutePackageManagerClient>(svc, routes.package_manager);
+    if (routes.storage_fetch) owned->storage_fetch = std::make_unique<RouteStorageFetchClient>(svc, *routes.storage_fetch);
+    if (routes.intents) {
         // App Manager also asks `basecamp.apps.launch` (`invoke_intent`).
-        owned->intents = std::make_unique<RouteIntentsClient>(svc, at_intents, /*with_invoke=*/true);
+        owned->intents = std::make_unique<RouteIntentsClient>(svc, *routes.intents, /*with_invoke=*/true);
     }
     return std::unique_ptr<AppManagerUiBackend>(
         new AppManagerUiBackend(svc, std::move(owned), settings.catalog_locator));
@@ -122,8 +145,7 @@ AppManagerUiBackend::AppManagerUiBackend(const ::logos::sdk::Services& svc,
     apps_.bind_services_publisher(svc_, "app_ui.apps_delta_event");
     if (intents_) {
         intents_->setEvents({
-            .on_settled = [this](const std::string& handle) { onRequestSettled(handle); },
-            .on_rearmed = [this] { onRequestsRearmed(); },
+            .on_check = [this](const std::string& handle) { onRequestDue(handle); },
         });
     }
 }
@@ -169,14 +191,10 @@ void AppManagerUiBackend::setDownloadStatus(std::string download_source, std::st
     publishViewStateDelta();
 }
 
-void AppManagerUiBackend::onRequestSettled(const std::string& handle) {
+// A request of this backend's is due to be asked about (the intents client's schedule).
+void AppManagerUiBackend::onRequestDue(const std::string& handle) {
     std::lock_guard lock(mu_);
     if (auto settled = requests_.settle(handle)) noteSettledLocked(*settled);
-}
-
-void AppManagerUiBackend::onRequestsRearmed() {
-    std::lock_guard lock(mu_);
-    for (const auto& settled : requests_.settleAll()) noteSettledLocked(settled);
 }
 
 // [G988; SPEC PKG l.1744-1745] The changed event arrives only through a pending watch's own call; the

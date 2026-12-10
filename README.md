@@ -35,11 +35,16 @@ A source is an `lgx` address only, never a file on this machine. `request_upgrad
 `confirm_upgrade`, never `update_package`, and no view offers it yet: upgrades come in a later
 release. With no intents_module route nothing is asked: consent never fails open.
 
-The backend reads the Package Manager at `package_manager` (G988) and the UI catalog metadata with
-`stat_object` / `read_object` at the catalog binding's provider, at the locator its configuration
-names and no other. A read that is not ready is "catalog not available yet"; any other failure is
-shown as the provider gave it and not retried. The configuration (the intents_module instance and
-the catalog) is not declared by the package yet, so as shipped the backend asks nothing.
+Where each route goes comes from the backend's configuration (G1048, `contracts/app_ui_config.cddl`), protected
+input a deployment writes, and from nothing else: the intents_module instance its requests go to (required),
+the catalog binding's provider and locator (without them no catalog metadata is read), and the Package
+Manager instance (without one the route names no provider, and the Runtime picks). A read that is not ready
+is "catalog not available yet"; any other failure (an unlisted host, say) is shown as the provider gave it
+and not retried. Each route asks only for the methods and events it uses.
+
+`intent_resolved_event` is not used: it is a broadcast no rule lets a backend receive. The backend asks
+`get_intent_result` about each request it raised and that is not settled, 1 s after it, 2 s later, then
+every 4 s, until intents_module answers about it.
 
 Who signed what, in the details, is Basecamp's install dialog's judgement and
 words (the library's `Trust.h` and `Trust.js`), on the keyring package_manager
