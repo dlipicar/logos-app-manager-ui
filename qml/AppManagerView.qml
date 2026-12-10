@@ -268,9 +268,9 @@ Rectangle {
                     onCloseRequested: detailsPanel.panelOpen = false
                     onOpenRequested: (name) => root.openRequested(name)
                     onInstallRequested: (name, repositoryUrl) =>
-                        root.backend.installApp({ name: name, repository_url: repositoryUrl || "" })
+                        root.backend.requestInstall({ name: name, repository_url: repositoryUrl || "" })
                     onUninstallRequested: (name, repositoryUrl) =>
-                        root.backend.uninstallApp({ name: name, repository_url: repositoryUrl || "" })
+                        root.backend.requestUninstall({ name: name, repository_url: repositoryUrl || "" })
                     onVersionPicked: (name, repositoryUrl, version) =>
                         root.backend.selectVersion({ name: name, repository_url: repositoryUrl || "", version: version })
                     onOptionalToggled: (name, selected) =>
@@ -430,9 +430,9 @@ Rectangle {
                                     onDetailsRequested: (name, repositoryUrl) =>
                                         root.backend.showDetails({ name: name, repository_url: repositoryUrl || "" })
                                     onInstallRequested: (name, repositoryUrl) =>
-                                        root.backend.installApp({ name: name, repository_url: repositoryUrl || "" })
+                                        root.backend.requestInstall({ name: name, repository_url: repositoryUrl || "" })
                                     onUninstallRequested: (name, repositoryUrl) =>
-                                        root.backend.uninstallApp({ name: name, repository_url: repositoryUrl || "" })
+                                        root.backend.requestUninstall({ name: name, repository_url: repositoryUrl || "" })
                                 }
 
                                 // Every section hides itself when the search

@@ -65,8 +65,14 @@ Rectangle {
         // open-able till then.
         readonly property bool removing: Stages.removing(stage)
         readonly property bool failed: stage === Types.InstallStage.Failed
+        // A request this backend raised for it, not answered yet (`request_state` 1).
+        readonly property bool asking: (app.requestState | 0) === 1
         readonly property int action: app.rowAction !== undefined ? app.rowAction : Types.RowAction.NoOp
         readonly property bool available: action !== Types.RowAction.NotAvailable
+        // [Owner 2026-12-10] Upgrades, downgrades and reinstalls come in a later release.
+        readonly property bool later: action === Types.RowAction.Upgrade
+                                      || action === Types.RowAction.Downgrade
+                                      || action === Types.RowAction.Reinstall
 
         readonly property var versions: app.availableVersions || []
         readonly property int versionIndex: app.selectedVersionIndex || 0
@@ -481,7 +487,10 @@ Rectangle {
                                               && (d.action !== Types.RowAction.NoOp || d.pendingChanges))
                     // Not while an uninstall of it waits: that goes first.
                     enabled: !d.installing && !d.removing && d.available && !d.unresolved && !d.waiting
-                    text: d.installing ? Stages.stageWord(d.shownStage)
+                             && !d.asking && !d.later
+                    text: d.asking ? qsTr("Waiting for approval")
+                        : d.later ? qsTr("Upgrades come in a later release")
+                        : d.installing ? Stages.stageWord(d.shownStage)
                         : Stages.actionWord(d.action !== Types.RowAction.NoOp ? d.action : Types.RowAction.Install)
                     variant: LogosButton.Variant.Primary
                     onClicked: root.installRequested(d.name, d.repositoryUrl)

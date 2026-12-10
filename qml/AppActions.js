@@ -35,8 +35,10 @@ function shownStage(stage, received, total) {
 // whether it can be installed (or moved to its newest) at all, then what
 // installing it would do. A prospect never hides what is under way. `s`:
 // {available, installed, blocked, stage, status, hasProgress, findingPeers,
-// hovered}; "" for none.
+// hovered, waiting}; "" for none.
 function badge(s) {
+    // A request for it waits for the person's answer in Basecamp.
+    if (s.waiting) return "waiting"
     if (removing(s.stage)) return "removing"
     if (busy(s.stage)) {
         if (s.hasProgress) return "progress"
@@ -49,7 +51,10 @@ function badge(s) {
     // isn't available; on disk, it can't move to it.
     if (!s.available || (s.blocked && !s.installed)) return "unavailable"
     if (s.blocked && s.status !== Types.InstallStatus.Installed) return "blocked"
-    if (s.status !== Types.InstallStatus.Installed && (s.installed || s.hovered)) return "action"
+    // [Owner 2026-12-10] An installed app is not offered another version: upgrades come in a later
+    // release.
+    if (s.installed) return ""
+    if (s.status !== Types.InstallStatus.Installed && s.hovered) return "action"
     return ""
 }
 

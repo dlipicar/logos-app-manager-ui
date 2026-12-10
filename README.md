@@ -18,24 +18,28 @@ app on every load).
 
 ## How it installs
 
-The view never installs anything, and never sees an approval.
+The view never installs anything, and never sees an approval. Neither does the backend
+(`app_manager_ui_backend`): it writes nothing to the package store.
 
-1. The view asks the backend: "install wallet_ui", "uninstall notes_ui".
-2. The backend asks Basecamp itself, through `intents_module`:
-   `basecamp.packages.confirm_install`, `_upgrade` or `_uninstall`, with the
-   versions and optional packages picked in the details.
-3. Basecamp shows its dialog. If the person agrees, the answer, with the
-   approved plan, goes back to the backend that asked, and to nothing else.
-4. The backend does what the plan says and nothing more: it downloads each
-   approved release, checks every file is the release approved, signed as
-   approved, installs them in order, and checks each on disk.
+1. The view asks the backend: "install wallet_ui", "uninstall notes_ui", "open chat_ui".
+2. The backend asks Basecamp through intents_module (`confirm_install`, `confirm_uninstall`, or
+   `invoke_intent` of `basecamp.apps.launch`) and answers the request's handle at once. The app's
+   tile says "Waiting for approval".
+3. Basecamp shows its dialog and, if the person agrees, carries the change out itself.
+4. `request_settled_event` carries the outcome, which the backend pulls with `get_intent_result` and
+   the receipt only it holds; a refusal or a failure is said in a toast. The list follows the
+   Package Manager's `installed_packages_changed_event`, through a `watch_installed_packages` call
+   the backend keeps pending.
 
-The view gets back only how it ended (`finished`), and the tiles show each
-download and install as it happens. One change runs at a time: an app asked
-for meanwhile is put to Basecamp at once, says Queued, and installs at its
-turn; an uninstall likewise says Uninstall queued, then Uninstalling…, and
-the app still opens till then. Basecamp asks again first if what it was
-planned over changed.
+A source is an `lgx` address only, never a file on this machine. `request_upgrade` asks
+`confirm_upgrade`, never `update_package`, and no view offers it yet: upgrades come in a later
+release. With no intents_module route nothing is asked: consent never fails open.
+
+The backend reads the Package Manager at `package_manager` (G988) and the UI catalog metadata with
+`stat_object` / `read_object` at the catalog binding's provider, at the locator its configuration
+names and no other. A read that is not ready is "catalog not available yet"; any other failure is
+shown as the provider gave it and not retried. The configuration (the intents_module instance and
+the catalog) is not declared by the package yet, so as shipped the backend asks nothing.
 
 Who signed what, in the details, is Basecamp's install dialog's judgement and
 words (the library's `Trust.h` and `Trust.js`), on the keyring package_manager
@@ -46,8 +50,9 @@ its own, and decides.
 
 All of this is [basecamp-installer-common](https://github.com/logos-co/basecamp-installer-common)'s,
 the library App Manager shares with Package Manager and Basecamp: the package
-rows and their rules, the filters, the catalog client, the install pipeline
-and who signed what, and the JavaScript for their words.
+rows and their rules, the filters, the catalog client, the route clients
+and who signed what, and the JavaScript for their words. The rest of this README still describes
+the plugin before v2.
 
 ## Layout
 

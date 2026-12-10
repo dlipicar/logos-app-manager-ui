@@ -85,13 +85,21 @@ Rectangle {
     Connections {
         target: root.backend
         ignoreUnknownSignals: true
-        // outcome: 0 done, 1 cancelled, 2 failed.
-        function onFinished(ev) {
-            const name = ev && ev.name ? ev.name : ""
-            const outcome = ev && ev.outcome !== undefined ? ev.outcome : 0
-            const error = ev && ev.error ? ev.error : ""
-            if (outcome === 2)
-                toast.show(qsTr("Something went wrong with %1").arg(name), error)
+        // A request settled (kind 0 install, 1 upgrade, 2 uninstall, 3 launch). An approval is the
+        // shell's to carry out; the list follows what it installs. Anything else is said here.
+        function onRequestSettled(ev) {
+            if (!ev || ev.approved) return
+            const name = ev.name || ""
+            const error = ev.error || ""
+            if (ev.resolution === "denied")
+                toast.show(qsTr("%1 was not approved").arg(name), error)
+            else if (ev.resolution === "cancelled")
+                toast.show(qsTr("The request for %1 was cancelled").arg(name), error)
+            else if (ev.resolution === "expired")
+                toast.show(qsTr("Basecamp didn't answer in time about %1").arg(name), error)
+            else
+                toast.show(ev.kind === 3 ? qsTr("Couldn't open %1").arg(name)
+                                         : qsTr("Something went wrong with %1").arg(name), error)
         }
         // A reload that failed keeps the list it had; the first load's
         // failure is the page's to say.

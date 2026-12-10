@@ -50,7 +50,8 @@ ItemDelegate {
             available: d.isAvailable, installed: d.isInstalled,
             blocked: !!root.appData && root.appData.blocked === true,
             stage: d.installStage, status: d.installStatus,
-            hasProgress: d.hasProgress, findingPeers: d.findingPeers, hovered: root.hovered || Theme.touch })
+            hasProgress: d.hasProgress, findingPeers: d.findingPeers, hovered: root.hovered || Theme.touch,
+            waiting: !!root.appData && (root.appData.requestState | 0) === 1 })
         function badgeText() {
             switch (d.badge) {
             case "unavailable": return Stages.actionWord(Types.RowAction.NotAvailable)
@@ -61,6 +62,7 @@ ItemDelegate {
             case "removing":    return Stages.stageWord(d.installStage)
             // The stage's word, as the details say it.
             case "installing":  return Stages.stageWord(d.shownStage)
+            case "waiting":     return qsTr("Waiting for approval")
             case "failed":      return Stages.stageWord(Types.InstallStage.Failed)
             case "action":      return Stages.actionWord(d.statusAction)
             }
