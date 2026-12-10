@@ -11,9 +11,11 @@
 #include <dlfcn.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <future>
 #include <iostream>
 #include <map>
 #include <mutex>
@@ -131,6 +133,7 @@ public:
     std::vector<std::string> cancelled;
     std::map<std::string, IntentOutcomeRecord> outcomes;
     std::map<std::string, logos::sdk::Failure> failures;  // no answer, or intents_module's failure answer
+    std::function<void()> while_asked;                     // runs inside `getIntentResult`, the question out
     Events events;
     int seq = 0;
 
@@ -156,6 +159,7 @@ public:
         return next();
     }
     logos::sdk::Result<IntentOutcomeRecord> getIntentResult(std::string_view handle, std::string_view) override {
+        if (while_asked) while_asked();
         if (auto f = failures.find(std::string(handle)); f != failures.end()) return logos::sdk::unexpected(f->second);
         auto it = outcomes.find(std::string(handle));
         if (it == outcomes.end()) return IntentOutcomeRecord{};
@@ -414,6 +418,24 @@ void testRequests() {
         auto lost = rowNamed(backend, inv, "chat-ui");
         CHECK(lost && lost->request_state == 7 && lost->request_message.starts_with("outcome not known"));
         CHECK(pm.list_calls > before_unknown);
+    }
+
+    // [Fable, fix round, point 1] The backend's lock is not held while a request is asked about: a view call
+    // answers while the question is out (before, it waited for the question's answer or its timeout).
+    {
+        auto again = backend.request_uninstall(inv, {.name = "chat-ui"});
+        const auto* again_ok = armOf<::app_ui::Request_uninstall_response_AR_Map_handle_name_version>(again);
+        CHECK(again_ok != nullptr);
+        std::future<bool> view_call;
+        bool answered_while_out = false;
+        intents.while_asked = [&] {
+            view_call = std::async(std::launch::async, [&] { return rowNamed(backend, inv, "chat-ui").has_value(); });
+            answered_while_out = view_call.wait_for(std::chrono::seconds(3)) == std::future_status::ready;
+        };
+        if (again_ok && intents.events.on_check) intents.events.on_check(again_ok->handle);
+        intents.while_asked = nullptr;
+        CHECK(view_call.valid() && view_call.get());
+        CHECK(answered_while_out);
     }
 
     // Control: no intents client, nothing asked; consent never fails open.
