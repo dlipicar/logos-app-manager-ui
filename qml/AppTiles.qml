@@ -13,6 +13,7 @@ Flow {
 
     // ─── Public API ───
     property var model: null
+    property var sandboxImages: null
     property string viewMode: "grid"
     // `current`: installed, and nothing it brings needs a change.
     signal appClicked(string name, string repositoryUrl, bool current)
@@ -62,6 +63,7 @@ Flow {
                 AppGridDelegate {
                     objectName: "appManager.app." + cell.row.name
                     appData: cell.row
+                    sandboxImages: root.sandboxImages
                     onAppClicked: (name, repositoryUrl) =>
                         root.appClicked(name, repositoryUrl,
                                        cell.row.installStatus === Types.InstallStatus.Installed
@@ -78,6 +80,7 @@ Flow {
                 AppListDelegate {
                     objectName: "appManager.app." + cell.row.name
                     appData: cell.row
+                    sandboxImages: root.sandboxImages
                     onAppClicked: (name, repositoryUrl) =>
                         root.appClicked(name, repositoryUrl,
                                        cell.row.installStatus === Types.InstallStatus.Installed

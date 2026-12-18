@@ -101,6 +101,9 @@ public:
     ::logos::sdk::Result<::app_ui::Launch_app_response> launch_app(
         ::logos::sdk::Invocation&, const ::app_ui::Launch_app_request&) override;
 
+    ::logos::sdk::Result<::app_ui::Manage_repositories_response> manage_repositories(
+        ::logos::sdk::Invocation&, const ::app_ui::Manage_repositories_request&) override;
+
     ::logos::sdk::Result<::app_ui::Cancel_request_response> cancel_request(
         ::logos::sdk::Invocation&, const ::app_ui::Cancel_request_request&) override;
 
@@ -164,7 +167,7 @@ private:
     ::logos::installer::CatalogClient catalog_;
     ::logos::installer::PackageRequester requests_;
     std::map<std::string, RowRequest> row_requests_;  // by app (package) name
-    std::map<std::string, std::string> launch_names_;  // a launch's handle -> the app it opens
+    std::map<std::string, std::string> intent_names_;  // an invoke_intent handle -> app name or intent id
     ::logos::view::CborListSource<::app_ui::App_row> apps_;
 
     bool loading_ = false;

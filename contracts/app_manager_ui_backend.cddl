@@ -213,6 +213,12 @@ app_ui.launch_app_response =
   { handle: tstr .size (1..128) } /
   { failure: app_ui.failure }
 
+; `basecamp.repositories.manage` with `{}`: asks the shell to open Settings -> Repositories.
+app_ui.manage_repositories_request = {}
+app_ui.manage_repositories_response =
+  { handle: tstr .size (1..128) } /
+  { failure: app_ui.failure }
+
 ; Withdraws a request this backend raised and that has not settled.
 app_ui.cancel_request_request = {
   handle: tstr .size (1..128),

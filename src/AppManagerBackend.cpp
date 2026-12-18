@@ -32,6 +32,7 @@ std::string truncate(std::string_view sv, std::size_t max_len) {
 constexpr std::string_view kCatalogNotReady = "catalog not available yet";
 constexpr std::string_view kNoConsent = "no intents_module route: requests cannot be asked";
 constexpr std::string_view kLaunchIntent = "basecamp.apps.launch";
+constexpr std::string_view kRepositoriesIntent = "basecamp.repositories.manage";
 
 // Consent never fails open: with no intents client, nothing is requested.
 std::optional<std::string> notConnected(const IPackageManagerClient* pm, const IIntentsClient* intents) {
@@ -260,9 +261,9 @@ void AppManagerUiBackend::noteSettledLocked(const SettledRequest& settled) {
         }
     }
     std::string name = r.package_name;
-    if (auto it = launch_names_.find(r.handle); it != launch_names_.end()) {
+    if (auto it = intent_names_.find(r.handle); it != intent_names_.end()) {
         name = it->second;
-        launch_names_.erase(it);
+        intent_names_.erase(it);
     }
     ::app_ui::Request_settled_event ev;
     ev.handle = truncate(r.handle, 128);
@@ -643,8 +644,28 @@ Result<::app_ui::Launch_app_response> AppManagerUiBackend::launch_app(
     }));
     auto asked = requests_.requestIntent(kLaunchIntent, params);
     if (!asked) return makeFailureResp<Resp, Fail>(errorCodeOf(asked.error()), messageOf(asked.error(), "launch failed"));
-    launch_names_[asked->handle] = req.name;
+    intent_names_[asked->handle] = req.name;
     ::app_ui::Launch_app_response_AR_Map_handle ok;
+    ok.handle = truncate(asked->handle, 128);
+    Resp resp;
+    resp.arm = std::move(ok);
+    return resp;
+}
+
+Result<::app_ui::Manage_repositories_response> AppManagerUiBackend::manage_repositories(
+    ::logos::sdk::Invocation&, const ::app_ui::Manage_repositories_request&) {
+    using Resp = ::app_ui::Manage_repositories_response;
+    using Fail = ::app_ui::Manage_repositories_response_AR_Map_failure;
+    std::lock_guard lock(mu_);
+    if (!intents_) return makeFailureResp<Resp, Fail>(::app_ui::Error_code::Not_connected, std::string(kNoConsent));
+    const auto params = cbor::encode(cbor::Value::map({}));
+    auto asked = requests_.requestIntent(kRepositoriesIntent, params);
+    if (!asked) {
+        return makeFailureResp<Resp, Fail>(errorCodeOf(asked.error()),
+                                           messageOf(asked.error(), "open repositories failed"));
+    }
+    intent_names_[asked->handle] = std::string(kRepositoriesIntent);
+    ::app_ui::Manage_repositories_response_AR_Map_handle ok;
     ok.handle = truncate(asked->handle, 128);
     Resp resp;
     resp.arm = std::move(ok);

@@ -29,9 +29,10 @@ Rectangle {
     // Beside the list it has its own title and ✕; as the page (a phone) the
     // side panel's bar is the way back.
     property bool showHeader: true
-    // Basecamp's SandboxImages, which a sandboxed view shows images through;
-    // none outside Basecamp, where an icon shows from its URL.
-    property var sandboxImages: typeof SandboxImages !== "undefined" ? SandboxImages : null
+    // Image resolver (`Host` from `Logos.View 1.0`, or a test stub; null outside Basecamp).
+    property var sandboxImages: null
+    onSandboxImagesChanged: d.updateIcon()
+    Component.onDestruction: Icons.release(d.iconHost, d.iconUrl)
 
     signal closeRequested()
     signal openRequested(string name)
@@ -49,6 +50,22 @@ Rectangle {
         id: d
 
         readonly property var app: root.app || ({})
+        readonly property string rawIconUrl: app.iconUrl || ""
+        property string iconUrl: ""
+        property var iconHost: null
+        function updateIcon() {
+            const prev = iconUrl
+            const prevHost = iconHost
+            const nextHost = root.sandboxImages
+            const next = Icons.shown(nextHost, rawIconUrl)
+            iconUrl = next
+            iconHost = nextHost
+            if (prev && (prev !== next || prevHost !== nextHost))
+                Icons.release(prevHost, prev)
+        }
+        onRawIconUrlChanged: updateIcon()
+        Component.onCompleted: updateIcon()
+
         readonly property string name: app.name || ""
         readonly property string displayName: app.displayName || name
         readonly property string repositoryUrl: app.repositoryUrl || ""
@@ -230,7 +247,7 @@ Rectangle {
                         objectName: "appManager.details.icon"
                         Layout.alignment: Qt.AlignHCenter
                         label: d.displayName
-                        source: Icons.shown(root.sandboxImages, d.app.iconUrl || "")
+                        source: d.iconUrl
                         // No colour of its own; the panel is surfaceRaised.
                         fallbackColor: Theme.palette.background
                         tileSize: 64

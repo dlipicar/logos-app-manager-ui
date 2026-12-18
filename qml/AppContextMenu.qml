@@ -11,6 +11,7 @@ LogosMenu {
     id: root
 
     objectName: "appContextMenu"
+    popupType: Popup.Item
 
     // Plain object snapshot of the row: name, displayName, repositoryUrl,
     // isInstalled, installStage, installStatus, installType, rowAction, blocked.

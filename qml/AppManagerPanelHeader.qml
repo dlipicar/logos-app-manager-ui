@@ -97,6 +97,7 @@ LogosItemLayout {
             LogosMenu {
                 id: filterMenu
                 objectName: "appManager.filterMenu"
+                popupType: Popup.Item
 
                 CheckItem {
                     objectName: "appManager.showUnavailableItem"
@@ -168,6 +169,7 @@ LogosItemLayout {
             // Folded, the same in a menu.
             menu: LogosMenu {
                 objectName: "appManager.moreMenu"
+                popupType: Popup.Item
 
                 CheckItem {
                     objectName: "appManager.moreShowUnavailableItem"

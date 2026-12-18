@@ -16,9 +16,10 @@ ItemDelegate {
 
     // ─── Public API ───
     property var appData: ({})
-    // Basecamp's SandboxImages, which a sandboxed view shows images through;
-    // none outside Basecamp, where an icon shows from its URL.
-    property var sandboxImages: typeof SandboxImages !== "undefined" ? SandboxImages : null
+    // Image resolver (`Host` from `Logos.View 1.0`, or a test stub; null outside Basecamp).
+    property var sandboxImages: null
+    onSandboxImagesChanged: d.updateIcon()
+    Component.onDestruction: Icons.release(d.iconHost, d.iconUrl)
     signal appClicked(string name, string repositoryUrl)
     // The menu's Open: the app as it is, whatever its tile says.
     signal openRequested(string name)
@@ -126,8 +127,21 @@ ItemDelegate {
 
         readonly property string nameText:      root.appData ? (root.appData.name || "") : ""
         readonly property string displayName:   root.appData ? (root.appData.displayName || root.appData.name || "") : ""
-        readonly property string iconUrl:
-            Icons.shown(root.sandboxImages, root.appData ? (root.appData.iconUrl || "") : "")
+        readonly property string rawIconUrl: root.appData ? (root.appData.iconUrl || "") : ""
+        property string iconUrl: ""
+        property var iconHost: null
+        function updateIcon() {
+            const prev = iconUrl
+            const prevHost = iconHost
+            const nextHost = root.sandboxImages
+            const next = Icons.shown(nextHost, rawIconUrl)
+            iconUrl = next
+            iconHost = nextHost
+            if (prev && (prev !== next || prevHost !== nextHost))
+                Icons.release(prevHost, prev)
+        }
+        onRawIconUrlChanged: updateIcon()
+        Component.onCompleted: updateIcon()
         readonly property string description:   root.appData ? (root.appData.description || "") : ""
         // 0.4.0+ guarantees a validated 256x256 icon, so it can fill the
         // tile. Older packages ship a small glyph that must stay inset.

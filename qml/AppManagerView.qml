@@ -18,9 +18,12 @@ Rectangle {
     objectName: "appManager.view"
 
     // ─── Public API ───
-    // The backend (its replica) and its `apps` model.
+    // The backend (`Logos.View` Backend) and its `apps` model.
     property var backend: null
     property var apps: null
+    // Host visibility (`Host.active`) and image resolver (`Host` in production, null/stub in tests).
+    property bool active: true
+    property var sandboxImages: null
 
     // Navigation the shell does: open an app, show Settings → Repositories.
     signal openRequested(string name)
@@ -80,14 +83,16 @@ Rectangle {
             : ""
 
         // The filters live in the backend, which narrows `apps`.
+        readonly property bool backendReady: !!root.backend && root.backend.ready !== false
+        onBackendReadyChanged: if (backendReady) push()
         function push() {
             const b = root.backend
-            if (!b || typeof b.setFilter !== "function") return
+            if (!b || b.ready === false || typeof b.setFilter !== "function") return
             b.setFilter({
-                search_text: searchText,
+                searchText: searchText,
                 category: category,
-                install_state: installState,
-                show_unavailable: showUnavailable
+                installState: installState,
+                showUnavailable: showUnavailable
             })
         }
         onSearchTextChanged: push()
@@ -99,7 +104,7 @@ Rectangle {
         // upgrading or reinstalling it brings, as the Add Application dialog did.
         function activate(name, repositoryUrl, current) {
             if (current) root.openRequested(name)
-            else if (root.backend) root.backend.showDetails({ name: name, repository_url: repositoryUrl || "" })
+            else if (root.backend) root.backend.showDetails({ name: name, repositoryUrl: repositoryUrl || "" })
         }
 
         // Left for another section or app: the details close, their picks
@@ -112,7 +117,7 @@ Rectangle {
     }
 
     // Shown, or hidden behind another section or app.
-    readonly property bool shown: Window.visibility !== Window.Hidden
+    readonly property bool shown: root.active && Window.visibility !== Window.Hidden
     onShownChanged: if (!shown) d.leave()
 
     onBackendChanged: d.push()
@@ -260,21 +265,30 @@ Rectangle {
                 // The way back is the page header's: no bar of its own.
                 backInHost: true
                 onPanelOpenChanged: if (!panelOpen && root.detailsOpen && root.backend)
-                                        root.backend.closeDetails({})
+                                        root.backend.closeDetails()
 
                 panel: AppDetailsPanel {
                     showHeader: !detailsPanel.showingPanel
+                    sandboxImages: root.sandboxImages
                     app: root.details
                     onCloseRequested: detailsPanel.panelOpen = false
                     onOpenRequested: (name) => root.openRequested(name)
-                    onInstallRequested: (name, repositoryUrl) =>
-                        root.backend.requestInstall({ name: name, repository_url: repositoryUrl || "" })
-                    onUninstallRequested: (name, repositoryUrl) =>
-                        root.backend.requestUninstall({ name: name, repository_url: repositoryUrl || "" })
-                    onVersionPicked: (name, repositoryUrl, version) =>
-                        root.backend.selectVersion({ name: name, repository_url: repositoryUrl || "", version: version })
-                    onOptionalToggled: (name, selected) =>
-                        root.backend.setOptional({ name: name, selected: selected })
+                    onInstallRequested: (name, repositoryUrl) => {
+                        if (root.backend)
+                            root.backend.requestInstall({ name: name, repositoryUrl: repositoryUrl || "" })
+                    }
+                    onUninstallRequested: (name, repositoryUrl) => {
+                        if (root.backend)
+                            root.backend.requestUninstall({ name: name, repositoryUrl: repositoryUrl || "" })
+                    }
+                    onVersionPicked: (name, repositoryUrl, version) => {
+                        if (root.backend)
+                            root.backend.selectVersion({ name: name, repositoryUrl: repositoryUrl || "", version: version })
+                    }
+                    onOptionalToggled: (name, selected) => {
+                        if (root.backend)
+                            root.backend.setOptional({ name: name, selected: selected })
+                    }
                 }
 
                 // ─── Apps panel ───
@@ -303,7 +317,7 @@ Rectangle {
                             categories: d.categories
                             categoryIndex: d.categoryIndex
                             onCategorySelected: (index) => d.category = d.categories[index] || "All"
-                            onReloadClicked: if (root.backend) root.backend.refresh({})
+                            onReloadClicked: if (root.backend) root.backend.refresh()
                             onRepositoriesClicked: root.repositoriesRequested()
                             onViewModeChangeRequested: (mode) => d.viewMode = mode
                             onShowUnavailableRequested: (show) => d.showUnavailable = show
@@ -320,7 +334,7 @@ Rectangle {
                                 LogosButton {
                                     objectName: "appManager.loadErrorView.retry"
                                     text: qsTr("Try again")
-                                    onClicked: if (root.backend) root.backend.refresh({})
+                                    onClicked: if (root.backend) root.backend.refresh()
                                 }
                             ]
                         }
@@ -373,7 +387,7 @@ Rectangle {
                                 LogosButton {
                                     objectName: "appManager.unreachableView.retry"
                                     text: qsTr("Try again")
-                                    onClicked: if (root.backend) root.backend.refresh({})
+                                    onClicked: if (root.backend) root.backend.refresh()
                                 }
                             ]
                         }
@@ -423,16 +437,23 @@ Rectangle {
                                     objectName: "appManager.list"
                                     Layout.fillWidth: true
                                     model: root.apps
+                                    sandboxImages: root.sandboxImages
                                     viewMode: d.viewMode
                                     onAppClicked: (name, repositoryUrl, current) =>
                                         d.activate(name, repositoryUrl, current)
                                     onOpenRequested: (name) => root.openRequested(name)
-                                    onDetailsRequested: (name, repositoryUrl) =>
-                                        root.backend.showDetails({ name: name, repository_url: repositoryUrl || "" })
-                                    onInstallRequested: (name, repositoryUrl) =>
-                                        root.backend.requestInstall({ name: name, repository_url: repositoryUrl || "" })
-                                    onUninstallRequested: (name, repositoryUrl) =>
-                                        root.backend.requestUninstall({ name: name, repository_url: repositoryUrl || "" })
+                                    onDetailsRequested: (name, repositoryUrl) => {
+                                        if (root.backend)
+                                            root.backend.showDetails({ name: name, repositoryUrl: repositoryUrl || "" })
+                                    }
+                                    onInstallRequested: (name, repositoryUrl) => {
+                                        if (root.backend)
+                                            root.backend.requestInstall({ name: name, repositoryUrl: repositoryUrl || "" })
+                                    }
+                                    onUninstallRequested: (name, repositoryUrl) => {
+                                        if (root.backend)
+                                            root.backend.requestUninstall({ name: name, repositoryUrl: repositoryUrl || "" })
+                                    }
                                 }
 
                                 // Every section hides itself when the search

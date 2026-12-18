@@ -26,8 +26,9 @@
       inputs.logos-sdk-cpp.follows = "logos-sdk-cpp";
     };
     logos-module-builder = {
-      url = "github:logos-co/logos-module-builder/logos-core-nim";
+      url = "github:logos-co/logos-module-builder/3675b41531c641433eb9d1bb4b40f22e900faccb";
       inputs.logos-sdk-cpp.follows = "logos-sdk-cpp";
+      inputs.logos-sdk-common.follows = "logos-sdk-common";
       inputs.logos-core-nim.follows = "logos-core-nim";
       inputs.logos-view-module-v2.follows = "logos-view-module";
       inputs.logos-view-module-runtime-v2.follows = "logos-view-module-runtime";
@@ -54,8 +55,17 @@
           logosSdkCpp = logos-sdk-cpp.packages.${system}.logos-sdk-cpp;
           logosViewModule = logos-view-module.packages.${system}.logos-view-module;
           installerCoreStatic = basecamp-installer-common.packages.${system}.core-static-icu;
+          installerClientHeaders = basecamp-installer-common.packages.${system}.clientHeaders;
           icuStaticPic = installerCoreStatic.icuStaticPic;
           mkLogosUiLgxPackage = logos-module-builder.lib.mkLogosUiLgxPackageFor system;
+          mkLogosAppLgxPackage = logos-module-builder.lib.mkLogosAppLgxPackageFor system;
+
+          # [B2-C4] Contract roots generated from `basecamp-installer-common`'s `clientHeaders`
+          # (`lcn-common describe` over mirrored spec text; never hand-typed) and verified byte-for-byte
+          # against `installerClientHeaders` in `checks.app-lgx-verify`.
+          pmContractRoot = lib.trim (builtins.readFile ./contracts/generated/logos_package_manager.root);
+          storageFetchContractRoot = lib.trim (builtins.readFile ./contracts/generated/lcn_storage_fetch.root);
+          intentsContractRoot = lib.trim (builtins.readFile ./contracts/generated/intents_module.root);
 
           srcBackend = lib.fileset.toSource {
             root = ./.;
@@ -90,6 +100,49 @@
               icon = "app-icon.png";
               intent_actions = [ "apps.search" "apps.launch" ];
             };
+            extraNativeBuildInputs = [ installerCoreStatic ];
+            cmakeFlags = [
+              "-DBasecampInstallerCommon_DIR=${installerCoreStatic}/lib/cmake/BasecampInstallerCommon"
+            ];
+            devSign = true;
+            runConform = true;
+          };
+
+          # [G1280, G1281, G1285, B2-C1, B2-C4, B2-C5] Qt6-free multi-module `qt-host.presentation.1`
+          # `.lgx` package (`app_manager_ui_backend` + `app_manager_ui_view`), declaring explicit
+          # `backendRequires` on `logos_package_manager` (read-only), `lcn.storage_fetch` (catalog-only),
+          # and `intents_module` (user-confirmed install/upgrade/uninstall/launch/settings intents).
+          appLgx = mkLogosAppLgxPackage {
+            packageName = "logos-app-manager-ui";
+            version = "2.0.0";
+            src = srcBackend;
+            moduleName = "app_manager_ui_backend";
+            contractFile = ./contracts/app_manager_ui_backend.cddl;
+            configurationFile = ./contracts/app_ui_config.cddl;
+            conformConfiguration = { intents = "conform_intents"; };
+            supportFiles = [
+              "${logosViewModule}/share/logos-view-module/contracts/lcn_ui_model.cddl"
+            ];
+            backendRequires = [
+              {
+                schemaRootHex = pmContractRoot;
+                cardinality = "single";
+              }
+              {
+                schemaRootHex = storageFetchContractRoot;
+                cardinality = "single";
+              }
+              {
+                schemaRootHex = intentsContractRoot;
+                cardinality = "single";
+              }
+            ];
+            viewModuleName = "app_manager_ui_view";
+            qmlDir = ./qml;
+            iconsDir = ./icons;
+            entry = "Main.qml";
+            title = "App Manager";
+            icon = "app-icon.png";
             extraNativeBuildInputs = [ installerCoreStatic ];
             cmakeFlags = [
               "-DBasecampInstallerCommon_DIR=${installerCoreStatic}/lib/cmake/BasecampInstallerCommon"
@@ -142,6 +195,154 @@
             '';
           };
 
+          # [G1280, B2-C1, B2-C4, B2-C5] Verify Qt6-free multi-module `qt-host.presentation.1` `.lgx`
+          # (`app_manager_ui_backend` + `app_manager_ui_view`), stub digest, mandatory `backend.lcnbd`
+          # & `backend.schema.cbor`, `logos-qml-check --view-dir`, and `B2-C4` `backendRequires`
+          # recomputed live from `basecamp-installer-common`'s `clientHeaders`.
+          appLgxVerifyCheck = pkgs.runCommand "logos-app-manager-ui-app-lgx-verify-check" {
+            nativeBuildInputs = [
+              appLgx.lcnViewKit
+              appLgx.lcnViewStub
+              pkgs.b3sum
+              pkgs.python3
+            ];
+          } ''
+            set -euo pipefail
+            mkdir -p $out
+            test -s "${appLgx}/logos-app-manager-ui-2.0.0.lgx"
+            test -s "${appLgx}/verify-report.txt"
+            test -s "${appLgx}/conform-report.txt"
+            grep -q 'package: logos-app-manager-ui 2.0.0' "${appLgx}/verify-report.txt"
+            grep -q 'module: app_manager_ui_backend' "${appLgx}/verify-report.txt"
+            grep -q 'module: app_manager_ui_view' "${appLgx}/verify-report.txt"
+            grep -q '^\[PASS\] init' "${appLgx}/conform-report.txt"
+            ! grep -q '^\[FAIL\]' "${appLgx}/conform-report.txt"
+
+            vdir="$(find "${appLgx}/staged/variants" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+            vid="$(basename "$vdir")"
+            case "$vid" in
+              linux-x86_64) stubPlat="linux-x86_64"; stubExt="so" ;;
+              linux-aarch64) stubPlat="linux-aarch64"; stubExt="so" ;;
+              darwin-aarch64) stubPlat="darwin-arm64"; stubExt="dylib" ;;
+              *) echo "unexpected variant id: $vid" >&2; exit 1 ;;
+            esac
+
+            # Verify untouched deterministic format-1 stub digest [STUB-FORMAT.md §6.1].
+            want="$(lcn-viewstub digest --format 1 --platform "$stubPlat" app_manager_ui_view)"
+            got="$(b3sum --no-names "$vdir/lib/libapp_manager_ui_view.view.$stubExt")"
+            [ "$want" = "$got" ] || { echo "stub digest mismatch: $got != $want" >&2; exit 1; }
+
+            # Verify mandatory B2-C1 backend descriptor & schema response inside `app_manager_ui_view/`.
+            cmp "$vdir/app_manager_ui_view/backend.lcnbd" "${appLgx.generated}/app_manager_ui_backend.lcnbd"
+            cmp "$vdir/app_manager_ui_view/backend.schema.cbor" "${appLgx.generated}/app_manager_ui_backend.schema.cbor"
+            test -f "$vdir/app_manager_ui_view/Main.qml"
+            test -f "$vdir/app_manager_ui_view/AppManager.qml"
+            test -f "$vdir/app_manager_ui_view/app-icon.png"
+            test -f "$vdir/app_manager_ui_view/view.cbor"
+
+            # Re-verify staged view directory via `lcn-view-kit`'s `logos-qml-check --view-dir`.
+            logos-qml-check --view-dir "$vdir/app_manager_ui_view"
+
+            # Verify `contracts/generated/*.root` match live `basecamp-installer-common` `clientHeaders`
+            # and verify `manifest.cbor` `app_manager_ui_backend.requires` (`B2-C4`) & `app_manager_ui_view`.
+            python3 -I - \
+              "${appLgx}/staged/manifest.cbor" \
+              "${installerClientHeaders}" \
+              "${./contracts/generated}" <<'PY'
+import pathlib, re, sys
+
+def dec_head(b, i):
+    ib = b[i]; m, ai = ib >> 5, ib & 31; i += 1
+    if ai < 24: return m, ai, i
+    if ai == 24: return m, b[i], i + 1
+    if ai == 25: return m, int.from_bytes(b[i:i+2], "big"), i + 2
+    if ai == 26: return m, int.from_bytes(b[i:i+4], "big"), i + 4
+    if ai == 27: return m, int.from_bytes(b[i:i+8], "big"), i + 8
+    raise ValueError(ai)
+
+def dec(b, i=0):
+    m, n, i = dec_head(b, i)
+    if m == 0: return n, i
+    if m == 1: return -1 - n, i
+    if m == 2: return bytes(b[i:i+n]), i + n
+    if m == 3: return b[i:i+n].decode("utf-8"), i + n
+    if m == 4:
+        out = []
+        for _ in range(n):
+            v, i = dec(b, i); out.append(v)
+        return out, i
+    if m == 5:
+        out = {}
+        for _ in range(n):
+            k, i = dec(b, i); v, i = dec(b, i); out[k] = v
+        return out, i
+    if m == 7:
+        return ({20: False, 21: True, 22: None}[n]), i
+    raise ValueError((m, n))
+
+def extract_client_root(hdr_path):
+    text = pathlib.Path(hdr_path).read_text(encoding="utf-8")
+    m = re.search(r"contract_root\s*=\s*\{([^}]+)\}", text)
+    assert m, f"missing contract_root in {hdr_path}"
+    raw = bytes(int(tok.strip(), 16) for tok in m.group(1).split(",") if tok.strip())
+    assert len(raw) == 32, f"bad root len in {hdr_path}: {len(raw)}"
+    return raw
+
+manifest_bytes = pathlib.Path(sys.argv[1]).read_bytes()
+manifest, end = dec(manifest_bytes)
+assert end == len(manifest_bytes)
+client_dir = pathlib.Path(sys.argv[2])
+gen_dir = pathlib.Path(sys.argv[3])
+
+expected_roots = {}
+for name, hdr in [
+    ("logos_package_manager", "logos_package_manager_client.hpp"),
+    ("lcn_storage_fetch", "lcn_NS_storage_fetch_client.hpp"),
+    ("intents_module", "intents_module_client.hpp"),
+]:
+    live_root = extract_client_root(client_dir / hdr)
+    file_hex = (gen_dir / f"{name}.root").read_text(encoding="utf-8").strip()
+    assert file_hex == live_root.hex(), (
+        f"contracts/generated/{name}.root ({file_hex}) != live {hdr} ({live_root.hex()})"
+    )
+    expected_roots[name] = live_root
+
+mods = {m["module"]: m for m in manifest["modules"]}
+assert set(mods.keys()) == {"app_manager_ui_backend", "app_manager_ui_view"}, list(mods.keys())
+
+bmod = mods["app_manager_ui_backend"]
+breqs = bmod.get("requires", [])
+for name, want_root in expected_roots.items():
+    assert any(
+        r.get("cardinality") == "single" and r.get("contract", {}).get("schema_root") == want_root
+        for r in breqs
+    ), f"app_manager_ui_backend missing single-cardinality requires for {name}: {breqs!r}"
+
+vmod = mods["app_manager_ui_view"]
+assert "primary_contract" not in vmod
+vcfg = vmod["configuration"]
+assert vcfg["root"] == "qt_view.config"
+assert "default_artifact" not in vcfg
+assert "live_reconfiguration" not in vcfg
+b_root = bmod["primary_contract"]["schema_root"]
+vreqs = vmod.get("requires", [])
+assert any(
+    r.get("cardinality") == "single" and r.get("contract", {}).get("schema_root") == b_root
+    for r in vreqs
+), f"app_manager_ui_view missing single-cardinality requires on app_manager_ui_backend"
+print("verified manifest.cbor: B2-C4 requires (logos_package_manager, lcn.storage_fetch, intents_module) + qt_view.config")
+PY
+
+            {
+              echo "variant: $vid"
+              echo "stub_digest: $got"
+              cat "${appLgx}/verify-report.txt"
+              echo "---"
+              cat "${appLgx}/conform-report.txt"
+              echo "PASSED logos-app-manager-ui-app-lgx-verify-check"
+            } | tee "$out/report.txt"
+          '';
+
           # Extract contract root + verify `.lgx`, `.qmltypes`, `conform-report.txt`, `verify-report.txt`
           allChecks = pkgs.runCommand "logos-app-manager-ui-all-checks" {
             nativeBuildInputs = [ pkgs.python3 ];
@@ -170,6 +371,8 @@ PY
               echo "---"
               cat "${uiLgx}/conform-report.txt"
               echo "---"
+              cat "${appLgxVerifyCheck}/report.txt"
+              echo "---"
               cat "${unitAndContractTests}/report.txt"
               echo "PASSED logos-app-manager-ui v2"
             } | tee "$out/report.txt"
@@ -178,11 +381,13 @@ PY
         {
           packages = {
             lgx = uiLgx;
+            app-lgx = appLgx;
             backend = uiLgx.backendModule;
             default = uiLgx;
           };
           checks = {
             lgx = uiLgx;
+            app-lgx-verify = appLgxVerifyCheck;
             lcn-conform = uiLgx.conformCheck;
             unit-and-contract-tests = unitAndContractTests;
             default = allChecks;

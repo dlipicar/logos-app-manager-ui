@@ -399,6 +399,23 @@ void testRequests() {
         CHECK(waiting_before && waiting_after && waiting_after->waiting_requests + 1 == waiting_before->waiting_requests);
     }
 
+    // Manage repositories: `basecamp.repositories.manage` with `{}`, routed via intents_module.
+    auto repos = backend.manage_repositories(inv, {});
+    const auto* r_ok = armOf<::app_ui::Manage_repositories_response_AR_Map_handle>(repos);
+    CHECK(r_ok && !r_ok->handle.empty());
+    CHECK(intents.invoked.size() == 2 && intents.invoked[1].first == "basecamp.repositories.manage");
+    if (intents.invoked.size() >= 2) {
+        auto params = cbor::decode(intents.invoked[1].second);
+        CHECK(params && params->kind() == cbor::Kind::Map && params->entries().empty());
+    }
+    if (r_ok) {
+        intents.outcomes[r_ok->handle] = IntentOutcomeRecord{.resolved = true, .approved = true, .resolution = "approved"};
+        const auto waiting_before = backend.get_view_state(inv, {});
+        if (intents.events.on_check) intents.events.on_check(r_ok->handle);
+        const auto waiting_after = backend.get_view_state(inv, {});
+        CHECK(waiting_before && waiting_after && waiting_after->waiting_requests + 1 == waiting_before->waiting_requests);
+    }
+
     if (un_ok) {
         auto c = backend.cancel_request(inv, {.handle = un_ok->handle});
         CHECK((armOf<::app_ui::Cancel_request_response_AR_Map_cancelled>(c) != nullptr));
@@ -449,6 +466,7 @@ void testRequests() {
     CHECK(failureOf(alone.request_uninstall(inv, {.name = "chat-ui"})) == ::app_ui::Error_code::Not_connected);
     CHECK(failureOf(alone.request_upgrade(inv, {.name = "chat-ui"})) == ::app_ui::Error_code::Not_connected);
     CHECK(failureOf(alone.launch_app(inv, {.name = "chat-ui"})) == ::app_ui::Error_code::Not_connected);
+    CHECK(failureOf(alone.manage_repositories(inv, {})) == ::app_ui::Error_code::Not_connected);
     CHECK(failureOf(alone.cancel_request(inv, {.handle = "h1"})) == ::app_ui::Error_code::Not_connected);
 }
 
@@ -773,6 +791,18 @@ void testCAbiDlopen(const char* lib_path) {
         if (resp_ptr) {
             const auto code = failureCodeIn(resp_ptr, resp_len);
             if (code != "not-ready") std::cerr << method << ": " << code << "\n";
+            CHECK(code == "not-ready");
+            fn_free(ctx, resp_ptr);
+        }
+    }
+    {
+        resp_ptr = nullptr;
+        resp_len = 0;
+        const logos_result_t r = fn_dispatch(ctx, "manage_repositories", empty_map.data(), empty_map.size(), &resp_ptr, &resp_len);
+        CHECK(r.code == LOGOS_OK && resp_ptr != nullptr);
+        if (resp_ptr) {
+            const auto code = failureCodeIn(resp_ptr, resp_len);
+            if (code != "not-ready") std::cerr << "manage_repositories: " << code << "\n";
             CHECK(code == "not-ready");
             fn_free(ctx, resp_ptr);
         }
