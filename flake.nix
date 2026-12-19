@@ -38,9 +38,14 @@
       inputs.logos-sdk-cpp.follows = "logos-sdk-cpp";
       inputs.logos-view-module.follows = "logos-view-module";
     };
+    # Pure QML source for `qmltestrunner` startup-refresh check (`VR-C2`); not linked into shipped artifacts.
+    logos-design-system = {
+      url = "github:logos-co/logos-design-system/3154821d5eba598004b3e89208688183474e9c37";
+      flake = false;
+    };
   };
 
-  outputs = { self, nixpkgs, logos-sdk-cpp, logos-sdk-common, logos-core-nim, logos-view-module, logos-view-module-runtime, logos-module-builder, basecamp-installer-common }:
+  outputs = { self, nixpkgs, logos-sdk-cpp, logos-sdk-common, logos-core-nim, logos-view-module, logos-view-module-runtime, logos-module-builder, basecamp-installer-common, logos-design-system }:
     let
       inherit (nixpkgs) lib;
       systems = [ "aarch64-darwin" "x86_64-linux" "aarch64-linux" ];
@@ -343,6 +348,31 @@ PY
             } | tee "$out/report.txt"
           '';
 
+          # [VR-C2] Executable `qmltestrunner` check verifying `AppManagerView.qml` calls `backend.refresh()`
+          # once per ready transition (single-shot latch) while keeping manual Reload working.
+          qmlStartupRefreshCheck = pkgs.runCommand "logos-app-manager-ui-qml-startup-refresh" {
+            nativeBuildInputs = [ pkgs.qt6.qtdeclarative ];
+          } ''
+            set -euo pipefail
+            mkdir -p $out work
+            cp -R ${./qml} work/qml
+            cp -R ${./tests} work/tests
+            chmod -R u+w work
+            export QT_QPA_PLATFORM=offscreen
+            export QT_QUICK_CONTROLS_STYLE=Basic
+            export QML_IMPORT_PATH="${pkgs.qt6.qtdeclarative}/lib/qt-6/qml"
+            export QT_PLUGIN_PATH="${pkgs.qt6.qtbase}/lib/qt-6/plugins"
+            export HOME="$TMPDIR"
+            qmltestrunner -platform offscreen -import "${logos-design-system}/src/qml" \
+              -input work/tests/qml/startup 2>&1 | tee "$out/report.txt"
+            grep -Eq '^Totals: [0-9]+ passed, 0 failed' "$out/report.txt"
+            grep -q '^PASS .*:test_refreshes_once_on_ready_transition()' "$out/report.txt"
+            grep -q '^PASS .*:test_refreshes_once_when_already_ready()' "$out/report.txt"
+            grep -q '^PASS .*:test_skips_auto_refresh_when_already_loaded()' "$out/report.txt"
+            grep -q '^PASS .*:test_manual_reload_bypasses_latch()' "$out/report.txt"
+            grep -q '^PASS .*:test_reconnect_refreshes_again_if_unloaded()' "$out/report.txt"
+          '';
+
           # Extract contract root + verify `.lgx`, `.qmltypes`, `conform-report.txt`, `verify-report.txt`
           allChecks = pkgs.runCommand "logos-app-manager-ui-all-checks" {
             nativeBuildInputs = [ pkgs.python3 ];
@@ -374,6 +404,8 @@ PY
               cat "${appLgxVerifyCheck}/report.txt"
               echo "---"
               cat "${unitAndContractTests}/report.txt"
+              echo "---"
+              cat "${qmlStartupRefreshCheck}/report.txt"
               echo "PASSED logos-app-manager-ui v2"
             } | tee "$out/report.txt"
           '';
@@ -390,6 +422,7 @@ PY
             app-lgx-verify = appLgxVerifyCheck;
             lcn-conform = uiLgx.conformCheck;
             unit-and-contract-tests = unitAndContractTests;
+            qml-startup-refresh = qmlStartupRefreshCheck;
             default = allChecks;
           };
           devShells.default = pkgs.mkShell {

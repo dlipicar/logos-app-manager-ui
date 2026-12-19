@@ -295,7 +295,7 @@ void AppManagerUiBackend::enrichAppMetadataFromPm() {
         if (!row) continue;
         auto insp = pm_->inspectPackage(k.name, k.version);
         if (!insp) continue;
-        if (isUiAppPackage(insp->artifacts)) {
+        if (isUiAppPackage(insp->artifacts, insp->modules)) {
             row->package_type = "app";
             if (insp->app_meta) {
                 if (!insp->app_meta->display_name.empty()) row->display_name = insp->app_meta->display_name;

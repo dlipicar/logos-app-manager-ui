@@ -84,7 +84,26 @@ Rectangle {
 
         // The filters live in the backend, which narrows `apps`.
         readonly property bool backendReady: !!root.backend && root.backend.ready !== false
-        onBackendReadyChanged: if (backendReady) push()
+        // [VR-C2] Single-shot per-backend latch so startup `refresh()` fires at most once per
+        // ready transition across `onBackendChanged`, `onBackendReadyChanged`, and
+        // `Component.onCompleted` (manual Reload clicks still call `root.backend.refresh()`).
+        property var initialRefreshBackend: null
+        function ensureInitialRefresh() {
+            const b = root.backend
+            if (!b || !backendReady || initialRefreshBackend === b) return
+            if (b.loaded === true || b.loading === true || !!b.loadError) return
+            if (typeof b.refresh !== "function") return
+            initialRefreshBackend = b
+            b.refresh()
+        }
+        onBackendReadyChanged: {
+            if (backendReady) {
+                push()
+                ensureInitialRefresh()
+            } else {
+                initialRefreshBackend = null
+            }
+        }
         function push() {
             const b = root.backend
             if (!b || b.ready === false || typeof b.setFilter !== "function") return
@@ -120,9 +139,14 @@ Rectangle {
     readonly property bool shown: root.active && Window.visibility !== Window.Hidden
     onShownChanged: if (!shown) d.leave()
 
-    onBackendChanged: d.push()
+    onBackendChanged: {
+        if (d.initialRefreshBackend !== root.backend) d.initialRefreshBackend = null
+        d.push()
+        d.ensureInitialRefresh()
+    }
     Component.onCompleted: {
         d.push()
+        d.ensureInitialRefresh()
         detailsPanel.panelOpen = root.detailsOpen
     }
 

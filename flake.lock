@@ -22,11 +22,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797279025,
-        "narHash": "sha256-BCBHCP7hIwBtt6cEE+5GszcK5wr1nMKnBcGjzbaBpKw=",
+        "lastModified": 1797712658,
+        "narHash": "sha256-qXVliwXq6YoCDL5h7+fPJL1Wmy2uckNtjZew5yFhsfc=",
         "owner": "logos-co",
         "repo": "basecamp-installer-common",
-        "rev": "c631a2ed3f07bcdbb5f45e068afaed052f8ac4e2",
+        "rev": "7edf737281944b52dc2e6544147a83eaea1cb525",
         "type": "github"
       },
       "original": {
@@ -186,6 +186,23 @@
       "original": {
         "owner": "logos-co",
         "repo": "logos-cpp-sdk",
+        "type": "github"
+      }
+    },
+    "logos-design-system": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797610913,
+        "narHash": "sha256-sEc/x8XcBcNhE1ueHmqjcuj9pyQbueFU2FuAGX7v4AU=",
+        "owner": "logos-co",
+        "repo": "logos-design-system",
+        "rev": "3154821d5eba598004b3e89208688183474e9c37",
+        "type": "github"
+      },
+      "original": {
+        "owner": "logos-co",
+        "repo": "logos-design-system",
+        "rev": "3154821d5eba598004b3e89208688183474e9c37",
         "type": "github"
       }
     },
@@ -2833,6 +2850,7 @@
       "inputs": {
         "basecamp-installer-common": "basecamp-installer-common",
         "logos-core-nim": "logos-core-nim_2",
+        "logos-design-system": "logos-design-system",
         "logos-module-builder": "logos-module-builder",
         "logos-sdk-common": [
           "logos-sdk-cpp",
