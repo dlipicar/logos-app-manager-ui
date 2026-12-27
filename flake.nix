@@ -201,8 +201,9 @@
           # (`app_manager_ui_backend` + `app_manager_ui_view`), stub digest, mandatory `backend.lcnbd`
           # & `backend.schema.cbor`, `logos-qml-check --view-dir`, and `B2-C4` `backendRequires`
           # recomputed live from `basecamp-installer-common`'s `clientHeaders`.
-          appLgxVerifyCheck = verifyAppLgx appLgx;
-          verifyAppLgx = appLgx: let conformed = appLgx.conformCheck != null; in pkgs.runCommand "logos-app-manager-ui-app-lgx-verify-check" {
+          appLgxVerifyCheck = verifyAppLgx { inherit appLgx; };
+          # Only a package for this system has a report: lcn-conform runs what it checks.
+          verifyAppLgx = { appLgx, conformed ? true }: pkgs.runCommand "logos-app-manager-ui-app-lgx-verify-check" {
             nativeBuildInputs = [
               appLgx.lcnViewKit
               appLgx.lcnViewStub
@@ -428,7 +429,7 @@ PY
                   cmakeFlags = [ "-DBasecampInstallerCommon_DIR=${installerCore}/lib/cmake/BasecampInstallerCommon" ];
                 }
               );
-              app-lgx-verify = verifyAppLgx app-lgx;
+              app-lgx-verify = verifyAppLgx { appLgx = app-lgx; conformed = false; };
               tests = windowsPkgs.stdenv.mkDerivation {
                 name = "app-manager-ui-backend-tests-windows";
                 dontUnpack = true;
