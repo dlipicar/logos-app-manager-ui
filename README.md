@@ -113,6 +113,13 @@ To try a basecamp-installer-common change, add
   system's `Theme`. A literal no token fits goes in
   `tests/theme-literals-allow.txt`, with why.
 
+## Windows
+
+The app's package for x86_64 Windows is built on x86_64 Linux: `nix build .#app-lgx-windows`, and `.#app-lgx-verify-windows`
+verifies it. The backend's tests are in `nix build .#tests-windows`: copy the folder to a Windows machine and run
+`run-tests.ps1` there. A repository that gives a compiler of its own, as Basecamp does, takes
+`lib.x86_64-linux.windowsFor { windowsPkgs = …; }`.
+
 ## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE-v2) or
