@@ -61,6 +61,7 @@ public:
     std::vector<std::uint8_t> pk = makePubKey48(11);
     std::optional<logos::sdk::Failure> fail_reads;
     int list_calls = 0;
+    std::string nothing_here;  // the package that has no variant for this system
     int watch_starts = 0;
     std::function<void()> on_changed;
 
@@ -75,6 +76,8 @@ public:
     }
     logos::sdk::Result<InspectResultRecord> inspectPackage(
         std::string_view package, std::string_view version, const std::optional<PackageSourceSpec>&) override {
+        if (nothing_here == package)
+            return logos::sdk::unexpected(logos::sdk::Failure(logos::sdk::ErrorCode::Module, "incompatible-platform"));
         InspectResultRecord rec;
         rec.package = std::string(package);
         rec.version = version.empty() ? "1.0.0" : std::string(version);
@@ -373,6 +376,19 @@ void testRequests() {
     const auto* up_ok = armOf<::app_ui::Request_upgrade_response_AR_Map_from_version_handle_name_to_version>(up);
     CHECK(up_ok && up_ok->from_version == "1.0.0" && up_ok->to_version == "1.1.0");
     CHECK(intents.upgrades.size() == 1 && intents.upgrades[0].from_version == "1.0.0");
+
+    // An update that has nothing for this system is not offered.
+    old.artifacts = {{.id = "basecamp-app-meta", .kind = "data"}};
+    pm.installed = {old};
+    CHECK(backend.refresh(inv, {}).has_value());
+    auto offered = rowNamed(backend, inv, "chat-ui");
+    CHECK(offered && offered->row_action == 1 && offered->not_available_reason == 0);
+    pm.nothing_here = "chat-ui";
+    CHECK(backend.refresh(inv, {}).has_value());
+    offered = rowNamed(backend, inv, "chat-ui");
+    CHECK(offered && offered->row_action == 6 && offered->not_available_reason == 3);
+    pm.nothing_here.clear();
+    CHECK(backend.refresh(inv, {}).has_value());
 
     auto un = backend.request_uninstall(inv, {.name = "chat-ui"});
     const auto* un_ok = armOf<::app_ui::Request_uninstall_response_AR_Map_handle_name_version>(un);

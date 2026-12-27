@@ -286,6 +286,7 @@ void AppManagerUiBackend::enrichAppMetadataFromPm() {
         auto* row = catalog_.findMutableRow(k.name, k.repo);
         if (!row) continue;
         auto insp = pm_->inspectPackage(k.name, k.version);
+        catalog_.noteInspection(k.name, k.version, insp ? std::nullopt : std::optional(insp.error()));
         if (!insp) continue;
         if (isUiAppPackage(insp->artifacts, insp->modules)) {
             row->package_type = "app";
