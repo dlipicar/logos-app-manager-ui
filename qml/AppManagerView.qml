@@ -65,8 +65,11 @@ Rectangle {
         readonly property int availableCount: root.backend ? root.backend.availableApps || 0 : 0
         readonly property string hostVariant: root.backend ? root.backend.hostVariant || "" : ""
         // The catalog's first read failed: nothing is known, not "none".
-        readonly property bool loadFailed: !!root.backend && root.backend.loaded !== true
+        readonly property bool readFailed: !!root.backend && root.backend.loaded !== true
                                            && !!root.backend.loadError && !root.loading
+        // The Package Manager's words where it has no list of apps at all.
+        readonly property bool noCatalogue: readFailed && root.backend.loadError.indexOf("no catalog is in use") >= 0
+        readonly property bool loadFailed: readFailed && !noCatalogue
         // Read, and not being read again: what the page says of it stands.
         readonly property bool settled: !!root.backend && root.backend.loaded === true && !root.loading
         // No app at all, whatever the filters, and why; "" with apps.
@@ -363,15 +366,15 @@ Rectangle {
                             ]
                         }
 
-                        // No repository, and nothing installed from a file to
-                        // show instead.
+                        // An empty list of apps or none, and nothing installed
+                        // from a file to show instead.
                         LogosStateView {
                             objectName: "appManager.noReposView"
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            visible: d.emptyCatalog === "noRepositories"
-                            title: qsTr("No repositories configured")
-                            message: qsTr("Add a package repository to browse and install apps.")
+                            visible: d.noCatalogue || d.emptyCatalog === "noRepositories"
+                            title: qsTr("No apps to install yet")
+                            message: qsTr("Add the offline catalogue in Basecamp's settings.")
                             rightActions: [
                                 LogosButton {
                                     objectName: "appManager.noReposView.manage"
@@ -437,7 +440,7 @@ Rectangle {
                             objectName: "appManager.scroll"
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            visible: !d.loadFailed && d.emptyCatalog === ""
+                            visible: !d.readFailed && d.emptyCatalog === ""
                             clip: true
                             contentWidth: width
                             contentHeight: listColumn.implicitHeight

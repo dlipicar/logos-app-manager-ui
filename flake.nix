@@ -373,6 +373,8 @@ PY
             grep -q '^PASS .*:test_skips_auto_refresh_when_already_loaded()' "$out/report.txt"
             grep -q '^PASS .*:test_manual_reload_bypasses_latch()' "$out/report.txt"
             grep -q '^PASS .*:test_reconnect_refreshes_again_if_unloaded()' "$out/report.txt"
+            grep -q '^PASS .*:test_no_apps_to_install_yet(an empty list)' "$out/report.txt"
+            grep -q '^PASS .*:test_no_apps_to_install_yet(no list)' "$out/report.txt"
           '';
 
           # Extract contract root + verify `.lgx`, `.qmltypes`, `conform-report.txt`, `verify-report.txt`

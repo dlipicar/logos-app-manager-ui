@@ -6,7 +6,7 @@ import "../../../qml"
 // [VR-C2] Verifies `AppManagerView` automatically triggers `backend.refresh()` once per
 // ready transition when the backend has not loaded yet, without duplicate calls across
 // `onBackendChanged`, `onBackendReadyChanged`, and `Component.onCompleted`, while manual
-// Reload clicks continue to call `refresh()`.
+// Reload clicks continue to call `refresh()`. And what the page says where there is no app to install.
 TestCase {
     id: testCase
     name: "AppManagerStartupRefresh"
@@ -119,5 +119,33 @@ TestCase {
         backend.ready = false
         backend.ready = true
         tryCompare(backend, "refreshCalls", 2)
+    }
+
+    // Basecamp comes without apps, so an empty list and none at all are where everybody begins, and no failure.
+    function test_no_apps_to_install_yet_data() {
+        return [{ tag: "an empty list", loaded: true, loadError: "" },
+                { tag: "no list", loaded: false, loadError: "package-unavailable: no catalog is in use" }]
+    }
+    function test_no_apps_to_install_yet(data) {
+        const backend = createTemporaryObject(fakeBackendComp, testCase,
+                                              { ready: true, loaded: data.loaded, loadError: data.loadError })
+        const view = makeView(backend)
+        const none = findChild(view, "appManager.noReposView")
+        verify(none.visible)
+        compare(none.title, "No apps to install yet")
+        compare(none.message, "Add the offline catalogue in Basecamp's settings.")
+        compare(findChild(view, "appManager.loadErrorView").visible, false)
+        compare(findChild(view, "appManager.scroll").visible, false)
+    }
+
+    function test_another_failure_is_still_one() {
+        const backend = createTemporaryObject(fakeBackendComp, testCase,
+                                              { ready: true, loadError: "package-unavailable: the Package Manager is stopping" })
+        const view = makeView(backend)
+        const failed = findChild(view, "appManager.loadErrorView")
+        verify(failed.visible)
+        compare(failed.title, "Couldn't load the apps")
+        compare(findChild(view, "appManager.noReposView").visible, false)
+        compare(findChild(view, "appManager.scroll").visible, false)
     }
 }
