@@ -227,7 +227,7 @@ void AppManagerUiBackend::startWatchLocked() {
 
 void AppManagerUiBackend::noteRequestLocked(const PendingRequest& req) {
     if (req.package_name.empty()) return;
-    row_requests_[req.package_name] = RowRequest{RequestState::Waiting, req.handle, "waiting for approval"};
+    row_requests_[req.package_name] = RowRequest{RequestState::Waiting, req.handle, "waiting for approval", req.kind, req.version};
     rebuildAndPublish();
 }
 
@@ -249,7 +249,7 @@ void AppManagerUiBackend::noteSettledLocked(const SettledRequest& settled) {
     if (!r.package_name.empty()) {
         auto it = row_requests_.find(r.package_name);
         if (it == row_requests_.end() || it->second.handle == r.handle) {
-            row_requests_[r.package_name] = RowRequest{state, r.handle, truncate(message, 512)};
+            row_requests_[r.package_name] = RowRequest{state, r.handle, truncate(message, 512), r.kind, r.version};
         }
     }
     std::string name = r.package_name;
@@ -386,7 +386,7 @@ void AppManagerUiBackend::loadSnapshot(const std::vector<CatalogEntryRecord>& ca
     out.main_qml = truncate(row.main_qml.empty() ? "Main.qml" : row.main_qml, 256);
     out.error_message = truncate(row.error_message, 512);
     out.request_state = 0;
-    if (auto it = row_requests_.find(row.name); it != row_requests_.end()) {
+    if (auto it = row_requests_.find(row.name); it != row_requests_.end() && !it->second.doneIn(row)) {
         out.request_state = static_cast<std::uint32_t>(it->second.state);
         out.request_message = truncate(it->second.message, 512);
     }

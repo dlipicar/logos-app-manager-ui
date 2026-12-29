@@ -486,6 +486,87 @@ void testRequests() {
     CHECK(failureOf(alone.cancel_request(inv, {.handle = "h1"})) == ::app_ui::Error_code::Not_connected);
 }
 
+// The person said yes and Basecamp did it: the watch brings the app before the request's answer is read. The row must not wait on.
+void testDoneBeforeItsAnswer() {
+    std::cout << "[requests] nothing waits once what was asked for is there...\n";
+    FakePm pm;
+    seedCatalog(pm);
+    FakeIntents intents;
+    logos::sdk::Services svc{};
+    logos::sdk::Invocation inv(svc);
+    AppManagerUiBackend backend(svc, &pm, nullptr, &intents);
+    CHECK(backend.refresh(inv, {}).has_value());
+
+    CHECK(backend.request_install(inv, {.name = "chat-ui"}).has_value());
+    auto row = rowNamed(backend, inv, "chat-ui");
+    CHECK(row && row->request_state == 1 && !row->installed);
+
+    // Another change of the list, the request still with Basecamp.
+    if (pm.on_changed) pm.on_changed();
+    row = rowNamed(backend, inv, "chat-ui");
+    CHECK(row && row->request_state == 1);
+
+    InstalledPackageInput chat;
+    chat.name = "chat-ui";
+    chat.version = "1.1.0";
+    chat.install_type = "user";
+    pm.installed = {chat};
+    if (pm.on_changed) pm.on_changed();
+    row = rowNamed(backend, inv, "chat-ui");
+    CHECK(row && row->installed && row->can_uninstall && row->request_state == 0);
+
+    CHECK(backend.request_uninstall(inv, {.name = "chat-ui"}).has_value());
+    row = rowNamed(backend, inv, "chat-ui");
+    CHECK(row && row->installed && row->request_state == 1);
+    pm.installed.clear();
+    if (pm.on_changed) pm.on_changed();
+    row = rowNamed(backend, inv, "chat-ui");
+    CHECK(row && !row->installed && row->request_state == 0);
+}
+
+// The same app in two catalogues, one of them without a repository's address: what is asked for is the version of the row that was
+// pressed, and its details are that row's.
+void testTheRowThatWasPressed() {
+    std::cout << "[requests] an app of two catalogues, one without an address...\n";
+    FakePm pm;
+    seedCatalog(pm);  // chat-ui 1.0.0 and 1.1.0
+    FakeIntents intents;
+    logos::sdk::Services svc{};
+    logos::sdk::Invocation inv(svc);
+    AppManagerUiBackend backend(svc, &pm, nullptr, &intents);
+
+    const std::string online = "https://catalog.logos.co/repo.json";
+    const std::string other = "https://other.example/repo.json";
+    UiCatalogMetadata meta;
+    const auto entry = [&meta](std::string version, std::string repository_url) {
+        UiCatalogMetadataEntry e;
+        e.package = "chat-ui";
+        e.version = std::move(version);
+        e.repository_url = std::move(repository_url);
+        e.standalone_source = PackageSourceSpec{.kind = "lgx", .storage = "https", .object = bytesOf("https://x.example/c.lgx")};
+        meta.entries.push_back(e);
+    };
+    entry("1.1.0", online);
+    entry("1.0.0", "");
+    entry("0.9.0", other);
+    backend.loadSnapshot(pm.catalog, {}, meta);
+
+    std::map<std::string, std::string> by_address;
+    auto snap = backend.apps_snapshot(inv, {});
+    CHECK(snap.has_value());
+    if (snap) for (const auto& r : snap->rows) if (r.name == "chat-ui") by_address[r.repository_url] = r.version;
+    CHECK((by_address == std::map<std::string, std::string>{{"", "1.0.0"}, {online, "1.1.0"}, {other, "0.9.0"}}));
+
+    for (const auto& [address, version] : by_address) {
+        auto details = backend.show_details(inv, {.name = "chat-ui", .repository_url = address});
+        const auto* shown = armOf<::app_ui::Show_details_response_AR_Map_available_versions_dependencies_row>(details);
+        CHECK(shown && shown->row.repository_url == address && shown->row.version == version);
+        CHECK(backend.request_install(inv, {.name = "chat-ui", .repository_url = address}).has_value());
+        CHECK(!intents.installs.empty() && intents.installs.back().version == version);
+    }
+    CHECK(intents.installs.size() == 3);
+}
+
 // [G1048] Where the routes go comes from the configuration, field by field, and from nothing else.
 void testConfiguration() {
     std::cout << "[config] the routes follow the configuration, and no instance name is given as a provider...\n";
@@ -862,6 +943,8 @@ int main(int argc, char** argv) {
     testReads();
     testCatalogLocator();
     testRequests();
+    testDoneBeforeItsAnswer();
+    testTheRowThatWasPressed();
     testConfiguration();
     if (argc >= 2) {
         testCAbiDlopen(argv[1]);
