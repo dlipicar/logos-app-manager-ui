@@ -291,8 +291,7 @@ TestCase {
     }
 
     // Left for another section or app, it starts afresh: the details closed,
-    // their picks forgotten, the search empty. Hiding stands in for leaving:
-    // Basecamp hides the view of a section it leaves.
+    // their picks forgotten, the search empty.
     function test_leaving_closes_the_details_and_clears_the_search() {
         const view = makeView(twoSections())
         mouseClick(find(view, "appManager.app.wallet_ui"))
@@ -300,17 +299,26 @@ TestCase {
         verify(panel.panelOpen)
         view.applySearch("wal")
         compare(backend.searchText, "wal")
-        const win = view.Window.window
-        win.hide()
-        tryVerify(() => !view.shown)
+        view.active = false
         compare(backend.called("closeDetails").length, 1)
         compare(panel.panelOpen, false)
         compare(backend.searchText, "")
         compare(find(view, "appManager.searchField").text, "")
-        win.show()
-        tryVerify(() => view.shown)
+        view.active = true
         waitForRendering(view)
         compare(panel.panelOpen, false)
+    }
+
+    // On Linux the view has a process of its own, and there a window that is never shown. The host's word is what counts.
+    function test_leaving_is_the_hosts_word_and_not_the_windows() {
+        const view = makeView(twoSections())
+        const win = view.Window.window
+        win.hide()
+        view.applySearch("wal")
+        compare(backend.searchText, "wal")
+        view.active = false
+        compare(backend.searchText, "", "left")
+        win.show()
     }
 
     // On a phone the details are the page, under the page's own header: a ‹

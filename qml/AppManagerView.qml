@@ -181,9 +181,9 @@ Rectangle {
         }
     }
 
-    // Shown, or hidden behind another section or app.
-    readonly property bool shown: root.active && Window.visibility !== Window.Hidden
-    onShownChanged: if (!shown) d.leave()
+    // Left for another section or app: the host's word alone says so. A view in a process of its own draws into a window
+    // that is never shown.
+    onActiveChanged: if (!active) d.leave()
 
     onBackendChanged: {
         if (d.initialRefreshBackend !== root.backend) d.initialRefreshBackend = null
