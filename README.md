@@ -3,18 +3,12 @@
 App Manager, the Logos app for finding, installing, upgrading and removing
 apps. It ships with Basecamp, which shows it in its Applications section.
 
-It lists the apps (`ui_qml` packages) of every repository Basecamp knows, a
-section each, with the apps installed from a file last; filters them by
-category, install state and search. An installed app's tile opens it; any
-other shows its details beside the list, as Package Manager shows a package:
-what it is and who signed it, the download, what can be done with it, and, as
-Basecamp's Add Application dialog had them, the packages installing it
-brings, the app first, each with its state, who signed it and a picker for
-its version, then the optional packages any of them offers, ticked to come,
-each with what it brings under it. An app missing a package it needs is not
-installed, as for Basecamp, which won't open it: its Install brings what it
-lacks (`package_manager`'s `resolveFlatDependencies`, read for each installed
-app on every load).
+It lists the apps of every catalogue Basecamp knows, a section each, with the
+installed apps that are in no catalogue last; filters them by category, install
+state and search. An installed app's tile opens it; any other shows its details
+beside the list, as Package Manager shows a package: what it is, whose key
+signed it, its version, what it needs, and what can be done with it. Installing
+an app brings the packages that it needs.
 
 ## How it installs
 
@@ -24,7 +18,8 @@ The view never installs anything, and never sees an approval. Neither does the b
 1. The view asks the backend: "install wallet_ui", "uninstall notes_ui", "open chat_ui".
 2. The backend asks Basecamp through intents_module (`confirm_install`, `confirm_uninstall`, or
    `invoke_intent` of `basecamp.apps.launch`) and answers the request's handle at once. The app's
-   tile says "Waiting for approval".
+   tile says "Waiting for Basecamp" until the app is there: whether the person has answered yet, the
+   backend is not told.
 3. Basecamp shows its dialog and, if the person agrees, carries the change out itself.
 4. `request_settled_event` carries the outcome, which the backend pulls with `get_intent_result` and
    the receipt only it holds; a refusal or a failure is said in a toast. The list follows the
@@ -49,12 +44,13 @@ every 4 s, until intents_module answers about it; while asks get no answer, less
 If intents_module no longer knows a request (a restart, or a result kept too long), the outcome is not
 known: the row says so (`request_state` 7, never "failed") and the list is read again.
 
-Who signed what, in the details, is Basecamp's install dialog's judgement and
-words (the library's `Trust.h` and `Trust.js`), on the keyring package_manager
-holds: the release picked for what installs, the copy on disk for what stays.
-Until the keyring answers nothing is said, and a keyring that can't be read
-trusts nobody. It only informs: Basecamp's dialog judges again, with rules of
-its own, and decides.
+The details say the key that signed an app, as Basecamp's install dialog says it, and give no
+verdict on it: the backend has no keyring, so `trust_status` is "untrusted" for every key. Basecamp's
+dialog judges, and decides.
+
+How far an install has come is not shown: the Package Manager tells that only to who asked for the
+install, which is Basecamp. `install_stage`, `error_message` and the `download_…` fields of a row are in
+the contract and stay empty.
 
 All of this is [basecamp-installer-common](https://github.com/logos-co/basecamp-installer-common)'s,
 the library App Manager shares with Package Manager and Basecamp: the package
@@ -103,9 +99,12 @@ To try a basecamp-installer-common change, add
   package modules and a fake Basecamp. Basecamp's consent through
   `intents_module` is the library's `IntentConsent`, tested there.
 - **qml-tests** (`tests/qml`): the views on a stand-in backend
-  (`FakeBackend.qml`) and a stand-in `logos`, offscreen, on the design system
-  Basecamp's master pins. `LOGOS_DESIGN_SYSTEM=<checkout>` runs them on
-  another.
+  (`FakeBackend.qml`) and a stand-in `Logos.View` (`stand-in/`), offscreen, on
+  the design system that the flake pins. The check `qml-tests` runs the same.
+  The rows, requests and answers are made from the contract: after a change of
+  `contracts/app_manager_ui_backend.cddl` run `tests/qml/contract.py`. With
+  `--check`, which the tests run first, it names every place where a view reads
+  something that the contract does not have.
 - **shared-installer-words**: `src/qml/Installer` is the pinned library's,
   and no screen writes out a phrase the library says. A word that only looks
   shared goes in `tests/shared-words-allow.txt`, with why.
