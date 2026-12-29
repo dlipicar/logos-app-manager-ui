@@ -377,6 +377,33 @@ PY
             grep -q '^PASS .*:test_no_apps_to_install_yet(no list)' "$out/report.txt"
           '';
 
+          # The views in `tests/qml/tst_*.qml`, on a stand-in backend and a stand-in `Logos.View`. `nix run .#qml-tests` runs the same.
+          # First that views and tests read what the contract has: a name it lacks is `undefined` in QML, and no test would see it.
+          # Each file runs by itself, and none may be left out: a file that does not compile fails.
+          qmlTests = pkgs.writeShellApplication {
+            name = "qml-tests";
+            runtimeInputs = [ pkgs.qt6.qtdeclarative pkgs.python3 ];
+            text = ''
+              cd ${lib.fileset.toSource { root = ./.; fileset = lib.fileset.unions [ ./qml ./tests/qml ./contracts/app_manager_ui_backend.cddl ]; }}
+              python3 tests/qml/contract.py --check
+              export QT_QPA_PLATFORM=offscreen
+              export QT_QUICK_CONTROLS_STYLE=Basic
+              export QML_IMPORT_PATH="${pkgs.qt6.qtdeclarative}/lib/qt-6/qml"
+              export QT_PLUGIN_PATH="${pkgs.qt6.qtbase}/lib/qt-6/plugins:${pkgs.qt6.qtsvg}/lib/qt-6/plugins"
+              failed=""
+              for test in tests/qml/tst_*.qml; do
+                qmltestrunner -platform offscreen -import "${logos-design-system}/src/qml" \
+                  -import tests/qml/stand-in -input "$test" || failed="$failed $test"
+              done
+              if [ -n "$failed" ]; then echo "qml-tests: failed:$failed" >&2; exit 1; fi
+            '';
+          };
+          qmlTestsCheck = pkgs.runCommand "logos-app-manager-ui-qml-tests" { } ''
+            set -euo pipefail
+            mkdir -p $out
+            HOME="$TMPDIR" ${lib.getExe qmlTests} 2>&1 | tee "$out/report.txt"
+          '';
+
           # Extract contract root + verify `.lgx`, `.qmltypes`, `conform-report.txt`, `verify-report.txt`
           allChecks = pkgs.runCommand "logos-app-manager-ui-all-checks" {
             nativeBuildInputs = [ pkgs.python3 ];
@@ -471,6 +498,7 @@ PY
             app-lgx = appLgx;
             backend = uiLgx.backendModule;
             default = uiLgx;
+            qml-tests = qmlTests;
           }
           // lib.optionalAttrs buildsForWindows {
             app-lgx-windows = onWindows.app-lgx;
@@ -483,6 +511,7 @@ PY
             lcn-conform = uiLgx.conformCheck;
             unit-and-contract-tests = unitAndContractTests;
             qml-startup-refresh = qmlStartupRefreshCheck;
+            qml-tests = qmlTestsCheck;
             default = allChecks;
           };
           devShells.default = pkgs.mkShell {

@@ -14,7 +14,7 @@ LogosMenu {
     popupType: Popup.Item
 
     // Plain object snapshot of the row: name, displayName, repositoryUrl,
-    // isInstalled, installStage, installStatus, installType, rowAction, blocked.
+    // installed, installStage, canUninstall, rowAction, requestState.
     // Set by openFor(), or by the delegate as its contextFor opens it and as
     // its app changes while open — never bound to a delegate's `model`, which
     // would dangle once the row scrolls out from under an open menu.
@@ -39,14 +39,15 @@ LogosMenu {
         readonly property string rowRepositoryUrl:
             (root.appData && root.appData.repositoryUrl) ? root.appData.repositoryUrl : ""
         readonly property bool rowInstalled:
-            !!root.appData && (root.appData.installed === true || root.appData.isInstalled === true)
+            !!root.appData && root.appData.installed === true
         readonly property int rowStage:
             (root.appData && root.appData.installStage !== undefined)
                 ? root.appData.installStage
                 : Types.InstallStage.None
-        // An uninstall waits out an install of it, and is asked for once.
+        // An uninstall waits out whatever is under way, and is asked for once.
         // Disabled rather than hidden, so the item doesn't jump around.
         readonly property bool rowBusy: AppActions.busy(d.rowStage) || Stages.removing(d.rowStage)
+                                        || AppActions.waiting(root.appData)
         readonly property bool canUninstall: AppActions.canUninstall(root.appData)
     }
 

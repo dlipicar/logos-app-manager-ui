@@ -3,8 +3,8 @@ import QtTest
 
 import Logos.Theme
 
-import "../../src/qml"
-import "../../src/qml/Installer/Types.js" as Types
+import "../../qml"
+import "../../qml/Types.js" as Types
 import "Rows.js" as Rows
 
 // The App Manager grid's geometry: cells sized from the width actually
@@ -41,6 +41,12 @@ TestCase {
         return null;
     }
 
+    // Every text in `item`.
+    function texts(item) {
+        var own = item.text !== undefined && item.text.length > 0 ? [item.text] : [];
+        return Array.from(item.children).reduce((all, child) => all.concat(texts(child)), own);
+    }
+
     function gridLabel(delegate) {
         var label = findByObjectName(delegate, "appGridDelegate.label");
         verify(label, "found the grid delegate's name label");
@@ -63,7 +69,7 @@ TestCase {
     }
 
     function sixApps() {
-        var rows = [Rows.section(Rows.repo, "Logos", 6)];
+        var rows = [Rows.section(Rows.repo, "Logos")];
         for (var i = 0; i < 6; ++i)
             rows.push(Rows.app("app_" + i, { displayName: "App " + i }));
         return rows;
@@ -94,7 +100,7 @@ TestCase {
     }
 
     function test_cells_absorb_the_leftover_width() {
-        var t = tiles(1000, [Rows.section(Rows.repo, "Logos", 1), Rows.app("app_0")]);
+        var t = tiles(1000, [Rows.section(Rows.repo, "Logos"), Rows.app("app_0")]);
         var delegate = findByObjectName(t, "appManager.app.app_0");
         verify(delegate, "delegate instantiated");
         compare(delegate.width, 200, "1000px over 5 columns");
@@ -105,8 +111,8 @@ TestCase {
 
     // ── Sections ─────────────────────────────────────────────────────────────
     function test_each_section_starts_a_line_of_its_own() {
-        var t = tiles(1000, [Rows.section("a", "First", 1), Rows.app("one", { sectionKey: "a" }),
-                             Rows.section("b", "Second", 2), Rows.app("two", { sectionKey: "b" }),
+        var t = tiles(1000, [Rows.section("a", "First"), Rows.app("one", { sectionKey: "a" }),
+                             Rows.section("b", "Second"), Rows.app("two", { sectionKey: "b" }),
                              Rows.app("three", { sectionKey: "b" })]);
         var first = findByObjectName(t, "appManager.section.a");
         var second = findByObjectName(t, "appManager.section.b");
@@ -121,7 +127,8 @@ TestCase {
         compare(two.parent.y, three.parent.y, "its apps share a line");
         verify(two.parent.y > second.parent.y, "under it");
         compare(findByObjectName(second, "appSection.title").text, "Second");
-        compare(findByObjectName(second, "appSection.count").text, "(2)");
+        // Its title is all that it says: the contract has no number of its apps, and "(0)" stood beside every one.
+        compare(texts(second), ["Second"]);
     }
 
     function test_a_list_puts_one_app_on_each_line() {
@@ -200,7 +207,7 @@ TestCase {
         for (const installed of [false, true]) {
             const delegate = createTemporaryObject(data.comp, testCase, {
                 width: 200, height: 162,
-                appData: Rows.app("wallet_ui", { isInstalled: installed }),
+                appData: installed ? Rows.installed("wallet_ui") : Rows.app("wallet_ui"),
             })
             const icon = findByObjectName(delegate, "appManager.tileIcon")
             verify(Qt.colorEqual(icon.fallbackColor, Theme.palette.surfaceRaised),
@@ -279,22 +286,34 @@ TestCase {
     }
 
     // ── Where a download comes from ──────────────────────────────────────────
-    // Shown in the window: TestCase itself is invisible.
-    function gridTile(extra) {
-        var data = appData("wallet", "Wallet");
-        for (var k in extra) data[k] = extra[k];
+    // Shown in the window: TestCase itself is invisible. A tile and a list row of an app that is not installed, or of one that is.
+    function gridTile(extra, make) {
         return createTemporaryObject(gridDelegateComp, testCase.Window.window.contentItem, {
-            width: 200, height: 162, appData: data,
+            width: 200, height: 162,
+            appData: (make || Rows.app)("wallet", Object.assign({ displayName: "Wallet" }, extra)),
         });
+    }
+    function listRow(extra, make) {
+        return createTemporaryObject(listDelegateComp, testCase.Window.window.contentItem, {
+            width: 600, height: 56,
+            appData: (make || Rows.app)("wallet", Object.assign({ displayName: "Wallet" }, extra)),
+        });
+    }
+    // Both say it, and whether they start with an icon.
+    function bothSay(extra, words, make) {
+        for (const badge of [findByObjectName(gridTile(extra, make), "appGridStateBadge"),
+                             findByObjectName(listRow(extra, make), "appListStateBadge")]) {
+            compare(badge.visible, words.length > 0, words);
+            compare(badge.text, words);
+        }
     }
 
     // While downloading, the source rides at the start of the progress badge.
     function test_a_download_carries_its_source_in_the_badge() {
         var tile = gridTile({
-            isInstalled: false, installStatus: Types.InstallStatus.NotInstalled,
-            planInstallStage: Types.InstallStage.Downloading,
-            planDownloadReceived: 0, planDownloadTotal: 4096,
-            planDownloadTransport: "logos",
+            installStage: Types.InstallStage.Downloading,
+            downloadReceived: "0", downloadTotal: "4096",
+            downloadTransport: "logos",
         });
         var badge = findByObjectName(tile, "appGridStateBadge");
         verify(badge, "found the state badge");
@@ -305,10 +324,9 @@ TestCase {
 
     function test_a_github_download_shows_the_github_icon() {
         var tile = gridTile({
-            isInstalled: false, installStatus: Types.InstallStatus.NotInstalled,
-            planInstallStage: Types.InstallStage.Downloading,
-            planDownloadReceived: 1024, planDownloadTotal: 4096,
-            planDownloadTransport: "http",
+            installStage: Types.InstallStage.Downloading,
+            downloadReceived: "1024", downloadTotal: "4096",
+            downloadTransport: "http",
         });
         var badge = findByObjectName(tile, "appGridStateBadge");
         verify(String(badge.iconSource).indexOf("github.svg") >= 0);
@@ -317,8 +335,8 @@ TestCase {
 
     function test_a_failed_install_says_so() {
         var tile = gridTile({
-            isInstalled: false, installStatus: Types.InstallStatus.Failed,
-            planInstallStage: Types.InstallStage.Failed,
+            installStatus: Types.InstallStatus.Failed,
+            installStage: Types.InstallStage.Failed,
         });
         var badge = findByObjectName(tile, "appGridStateBadge");
         verify(badge.visible);
@@ -328,21 +346,16 @@ TestCase {
     // Waiting behind another install, before Basecamp is asked: Queued, on
     // the tile and on the list row. It said "Installing…".
     function test_a_request_waiting_its_turn_says_queued() {
-        var tile = gridTile({
-            isInstalled: false, installStatus: Types.InstallStatus.NotInstalled,
-            planInstallStage: Types.InstallStage.Queued,
-        });
-        var badge = findByObjectName(tile, "appGridStateBadge");
-        verify(badge.visible);
-        compare(badge.text, "Queued");
-        var data = appData("wallet", "Wallet");
-        data.isInstalled = false;
-        data.installStatus = Types.InstallStatus.NotInstalled;
-        data.planInstallStage = Types.InstallStage.Queued;
-        var row = createTemporaryObject(listDelegateComp, testCase.Window.window.contentItem, {
-            width: 600, height: 56, appData: data,
-        });
-        compare(findByObjectName(row, "appListStateBadge").text, "Queued");
+        bothSay({ installStage: Types.InstallStage.Queued }, "Queued");
+    }
+
+    // A request is with Basecamp, before the person's yes and after it: nobody tells the backend which of the two, so the words
+    // fit both. They said "Waiting for approval" all through the install.
+    function test_a_request_with_basecamp_says_so() {
+        bothSay({ requestState: 1 }, "Waiting for Basecamp");
+        bothSay({ requestState: 1 }, "Waiting for Basecamp", Rows.installed);
+        // Answered, whatever the answer: 2 approved, 3 denied, … 7 not known.
+        for (let state = 2; state <= 7; ++state) bothSay({ requestState: state }, "");
     }
 
     // Before its bytes, and after them, the tile and the list row say the
@@ -352,98 +365,37 @@ TestCase {
     // reads Downloading, and the badge said "Downloading…" with no bar.
     // Its bytes all in, it is installing: no download's source either.
     function test_the_badge_says_the_stage_without_bytes() {
-        var stages = [[Types.InstallStage.Downloading, 0, 0, "Downloading…", true],
-                      [Types.InstallStage.Downloading, 4096, 4096, "Installing…", false],
-                      [Types.InstallStage.Installing, 0, 0, "Installing…", false]];
+        var stages = [[Types.InstallStage.Downloading, "0", "0", "Downloading…", true],
+                      [Types.InstallStage.Downloading, "4096", "4096", "Installing…", false],
+                      [Types.InstallStage.Installing, "0", "0", "Installing…", false]];
         for (var i = 0; i < stages.length; ++i) {
             var fields = {
-                isInstalled: false, installStatus: Types.InstallStatus.Installing,
-                planInstallStage: stages[i][0], planDownloadTransport: "http",
-                planDownloadReceived: stages[i][1], planDownloadTotal: stages[i][2],
+                installStatus: Types.InstallStatus.Installing,
+                installStage: stages[i][0], downloadTransport: "http",
+                downloadReceived: stages[i][1], downloadTotal: stages[i][2],
             };
-            var badge = findByObjectName(gridTile(fields), "appGridStateBadge");
-            compare(badge.text, stages[i][3]);
-            compare(String(badge.iconSource).length > 0, stages[i][4], stages[i][3] + ": its source");
-            var data = appData("wallet", "Wallet");
-            for (var k in fields) data[k] = fields[k];
-            var row = createTemporaryObject(listDelegateComp, testCase.Window.window.contentItem, {
-                width: 600, height: 56, appData: data,
-            });
-            var rowBadge = findByObjectName(row, "appListStateBadge");
-            compare(rowBadge.text, stages[i][3]);
-            compare(String(rowBadge.iconSource).length > 0, stages[i][4], stages[i][3] + ": its source");
+            bothSay(fields, stages[i][3]);
+            compare(String(findByObjectName(gridTile(fields), "appGridStateBadge").iconSource).length > 0, stages[i][4],
+                    stages[i][3] + ": its source");
+            compare(String(findByObjectName(listRow(fields), "appListStateBadge").iconSource).length > 0, stages[i][4],
+                    stages[i][3] + ": its source");
         }
     }
 
-    // What its badge would offer can't be planned (basecamp#595): on disk it
-    // says it can't, muted, and not installed it isn't available. It offered
-    // an Upgrade whose button was disabled, then nothing, as if current.
-    function test_a_blocked_app_offers_nothing_it_cannot_do() {
-        var installed = findByObjectName(gridTile({
-            isInstalled: true, installStatus: Types.InstallStatus.UpgradeAvailable, blocked: true,
-        }), "appGridStateBadge");
-        verify(installed.visible);
-        compare(installed.text, "Can't upgrade");
-        verify(Qt.colorEqual(installed.color, Theme.palette.textTertiary), installed.color);
-        compare(findByObjectName(gridTile({
-            isInstalled: true, installStatus: Types.InstallStatus.DowngradeAvailable, blocked: true,
-        }), "appGridStateBadge").text, "Can't downgrade");
-        // Current, it has nothing to move to.
-        compare(findByObjectName(gridTile({
-            isInstalled: true, installStatus: Types.InstallStatus.Installed, blocked: true,
-        }), "appGridStateBadge").visible, false);
-        var unblocked = gridTile({
-            isInstalled: true, installStatus: Types.InstallStatus.UpgradeAvailable, blocked: false,
-        });
-        compare(findByObjectName(unblocked, "appGridStateBadge").text, "Upgrade");
-        var absent = gridTile({
-            isInstalled: false, installStatus: Types.InstallStatus.NotInstalled, blocked: true,
-        });
-        var badge = findByObjectName(absent, "appGridStateBadge");
-        verify(badge.visible);
-        compare(badge.text, "Not available");
-        var data = appData("wallet", "Wallet");
-        data.isInstalled = true;
-        data.installStatus = Types.InstallStatus.UpgradeAvailable;
-        data.blocked = true;
-        var row = createTemporaryObject(listDelegateComp, testCase.Window.window.contentItem, {
-            width: 600, height: 56, appData: data,
-        });
-        compare(findByObjectName(row, "appListStateBadge").text, "Can't upgrade");
-        data.isInstalled = false;
-        data.installStatus = Types.InstallStatus.NotInstalled;
-        row = createTemporaryObject(listDelegateComp, testCase.Window.window.contentItem, {
-            width: 600, height: 56, appData: data,
-        });
-        compare(findByObjectName(row, "appListStateBadge").text, "Not available");
+    // The owner, 2026-12-10: an installed app is offered no other version yet.
+    function test_an_installed_app_is_offered_no_other_version() {
+        bothSay({ installStatus: Types.InstallStatus.UpgradeAvailable, rowAction: Types.RowAction.Upgrade,
+                  updateAvailable: true }, "", Rows.installed);
     }
 
-    // What is under way comes first: an install of an app whose newest can't
-    // be planned, or with nothing for this platform any more, still says how
-    // it goes. It said "Not available".
+    // What is under way comes first: an install of an app with nothing for
+    // this platform any more still says how it goes. It said "Not available".
     function test_what_is_under_way_comes_before_what_cannot_be_done() {
-        var cases = [{ blocked: true }, { hasInstallableVersion: false }];
-        for (var i = 0; i < cases.length; ++i) {
-            var fields = {
-                isInstalled: false, installStatus: Types.InstallStatus.Installing,
-                planInstallStage: Types.InstallStage.Downloading, planDownloadTransport: "http",
-                planDownloadReceived: 0, planDownloadTotal: 0,
-            };
-            for (var k in cases[i]) fields[k] = cases[i][k];
-            var badge = findByObjectName(gridTile(fields), "appGridStateBadge");
-            verify(badge.visible);
-            compare(badge.text, "Downloading…");
-            var data = appData("wallet", "Wallet");
-            for (var f in fields) data[f] = fields[f];
-            var row = createTemporaryObject(listDelegateComp, testCase.Window.window.contentItem, {
-                width: 600, height: 56, appData: data,
-            });
-            compare(findByObjectName(row, "appListStateBadge").text, "Downloading…");
-        }
-        var removing = gridTile({ isInstalled: true, installStatus: Types.InstallStatus.Installed,
-                                  hasInstallableVersion: false,
-                                  planInstallStage: Types.InstallStage.UninstallQueued });
-        compare(findByObjectName(removing, "appGridStateBadge").text, "Uninstall queued");
+        const nothing = { rowAction: Types.RowAction.NotAvailable,
+                          notAvailableReason: Types.NotAvailableReason.PlatformMismatch };
+        bothSay(Object.assign({ installStage: Types.InstallStage.Downloading, downloadTransport: "http" }, nothing), "Downloading…");
+        bothSay(Object.assign({ requestState: 1 }, nothing), "Waiting for Basecamp");
+        bothSay(Object.assign({ installStage: Types.InstallStage.UninstallQueued }, nothing), "Uninstall queued", Rows.installed);
     }
 
     // An uninstall approved for its turn, then being removed (basecamp#593):
@@ -452,51 +404,21 @@ TestCase {
     function test_an_uninstall_says_queued_then_uninstalling() {
         var stages = [[Types.InstallStage.UninstallQueued, "Uninstall queued"],
                       [Types.InstallStage.Uninstalling, "Uninstalling…"]];
-        for (var i = 0; i < stages.length; ++i) {
-            var tile = gridTile({
-                isInstalled: true, installStatus: Types.InstallStatus.Installed,
-                planInstallStage: stages[i][0],
-            });
-            var badge = findByObjectName(tile, "appGridStateBadge");
-            verify(badge.visible, stages[i][1]);
-            compare(badge.text, stages[i][1]);
-            var data = appData("wallet", "Wallet");
-            data.isInstalled = true;
-            data.installStatus = Types.InstallStatus.Installed;
-            data.planInstallStage = stages[i][0];
-            var row = createTemporaryObject(listDelegateComp, testCase.Window.window.contentItem, {
-                width: 600, height: 56, appData: data,
-            });
-            var rowBadge = findByObjectName(row, "appListStateBadge");
-            verify(rowBadge.visible, stages[i][1]);
-            compare(rowBadge.text, stages[i][1]);
-        }
+        for (var i = 0; i < stages.length; ++i)
+            bothSay({ installStage: stages[i][0] }, stages[i][1], Rows.installed);
     }
 
     function test_an_app_with_nothing_for_this_platform_says_so() {
-        var tile = gridTile({
-            isInstalled: false, installStatus: Types.InstallStatus.NotInstalled,
-            hasInstallableVersion: false,
-        });
-        var badge = findByObjectName(tile, "appGridStateBadge");
-        verify(badge.visible);
-        compare(badge.text, "Not available");
+        bothSay({ rowAction: Types.RowAction.NotAvailable }, "Not available");
+        // Installed, it is there all the same.
+        bothSay({ rowAction: Types.RowAction.NotAvailable }, "", Rows.installed);
     }
 
     // The list row, like the tile: the source rides in the badge, and the
     // description stays the description.
     function test_a_list_row_download_carries_its_source_in_the_badge() {
-        var data = appData("wallet", "Wallet");
-        data.description = "Send and receive";
-        data.isInstalled = false;
-        data.installStatus = Types.InstallStatus.NotInstalled;
-        data.planInstallStage = Types.InstallStage.Downloading;
-        data.planDownloadReceived = 0;
-        data.planDownloadTotal = 4096;
-        data.planDownloadTransport = "logos";
-        var row = createTemporaryObject(listDelegateComp, testCase.Window.window.contentItem, {
-            width: 600, height: 56, appData: data,
-        });
+        var row = listRow({ description: "Send and receive", installStage: Types.InstallStage.Downloading,
+                            downloadTotal: "4096", downloadTransport: "logos" });
         compare(findByObjectName(row, "appListDescription").text, "Send and receive");
         var badge = findByObjectName(row, "appListStateBadge");
         verify(badge, "found the list badge");
@@ -505,21 +427,19 @@ TestCase {
     }
 
     // ── A click on the state badge is a click on the app ─────────────────────
-    // The badge ("Upgrade", "Install", …) sits on top of the tile. A
+    // The badge ("Waiting for Basecamp", "Install", …) sits on top of the tile. A
     // HoverHandler on it made it take the press: clicking the word did
     // nothing, only the icon around it opened the app.
     SignalSpy { id: appClickedSpy; signalName: "appClicked" }
 
-    function updatable() {
-        var data = appData("wallet", "Wallet");
-        data.installStatus = Types.InstallStatus.UpgradeAvailable;
-        return data;
+    function waiting() {
+        return Rows.app("wallet", { displayName: "Wallet", requestState: 1 });
     }
 
     function clickBadge(delegate, badgeName) {
         var badge = findByObjectName(delegate, badgeName);
         verify(badge && badge.visible, badgeName + " is shown");
-        compare(badge.text, "Upgrade");
+        compare(badge.text, "Waiting for Basecamp");
         appClickedSpy.target = delegate;
         appClickedSpy.clear();
         mouseClick(badge);
@@ -557,14 +477,9 @@ TestCase {
     }
 
     function downloading() {
-        var data = appData("wallet", "Wallet");
-        data.isInstalled = false;
-        data.installStatus = Types.InstallStatus.NotInstalled;
-        data.planInstallStage = Types.InstallStage.Downloading;
-        data.planDownloadReceived = 1024;
-        data.planDownloadTotal = 4096;
-        data.planDownloadTransport = "logos";   // has a caption; http only on fallback
-        return data;
+        // Logos Storage has a caption; HTTP only as the fallback.
+        return Rows.app("wallet", { displayName: "Wallet", installStage: Types.InstallStage.Downloading,
+                                    downloadReceived: "1024", downloadTotal: "4096", downloadTransport: "logos" });
     }
 
     function test_the_tile_badge_tooltip_still_shows_on_hover() {
@@ -585,7 +500,7 @@ TestCase {
 
     function test_clicking_the_tile_badge_opens_the_app() {
         var tile = createTemporaryObject(gridDelegateComp, testCase.Window.window.contentItem, {
-            width: 200, height: 162, appData: updatable(),
+            width: 200, height: 162, appData: waiting(),
         });
         waitForRendering(tile);
         clickBadge(tile, "appGridStateBadge");
@@ -594,7 +509,7 @@ TestCase {
     function test_clicking_the_list_badge_opens_the_app() {
         // Inside the 200 px test window: a click outside it is never delivered.
         var row = createTemporaryObject(listDelegateComp, testCase.Window.window.contentItem, {
-            width: 200, height: 56, appData: updatable(),
+            width: 200, height: 56, appData: waiting(),
         });
         waitForRendering(row);
         clickBadge(row, "appListStateBadge");

@@ -3,7 +3,7 @@ import QtTest
 
 import Logos.Theme
 
-import "../../src/qml"
+import "../../qml"
 import "FitChecks.js" as FitChecks
 import "Rows.js" as Rows
 
@@ -32,7 +32,7 @@ TestCase {
     function rows() {
         const apps = [
             Rows.installed("wallet_ui", { displayName: "Wallet" }),
-            Rows.installed("chat_ui", { displayName: "Chat", installType: "embedded" }),
+            Rows.installed("chat_ui", { displayName: "Chat", canUninstall: false }),
             Rows.app("storage_ui", { displayName: "Storage" }),
             Rows.app("explorer_ui", { displayName: "Explorer" }),
             Rows.app("notes_ui", { displayName: "Notes" }),
@@ -64,7 +64,7 @@ TestCase {
         Rows.fill(model, list === undefined ? rows() : list)
         let apps = 0
         for (let i = 0; i < model.count; ++i) if (model.get(i).kind === "app") ++apps
-        backend.visibleCount = apps
+        backend.visibleApps = apps
         const view = createTemporaryObject(viewComp, testCase, {
             width: w, height: testCase.height, backend: backend, apps: model,
         })
@@ -153,14 +153,14 @@ TestCase {
     }
 
     function test_empty_states_fit(data) {
-        backend.repositoryCount = 0
-        backend.appCount = 0
+        backend.repositoriesTotal = 0
+        backend.totalApps = 0
         let view = makeView(data.width, [])
         verify(find(view, "appManager.noReposView").visible)
         noneOverTheSides(view)
 
-        backend.repositoryCount = 1
-        backend.appCount = 1
+        backend.repositoriesTotal = 1
+        backend.totalApps = 1
         view = makeView(data.width, [])
         view.applySearch("nothing like this")
         waitForRendering(view)

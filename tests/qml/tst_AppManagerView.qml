@@ -3,8 +3,8 @@ import QtTest
 
 import Logos.Theme
 
-import "../../src/qml"
-import "../../src/qml/Installer/Types.js" as Types
+import "../../qml"
+import "../../qml/Types.js" as Types
 import "Rows.js" as Rows
 
 // The App Manager's page on a stand-in backend: the filters it pushes, what a
@@ -25,6 +25,14 @@ TestCase {
     Component { id: viewComp; AppManagerView {} }
     SignalSpy { id: openSpy; signalName: "openRequested" }
     SignalSpy { id: reposSpy; signalName: "repositoriesRequested" }
+    SignalSpy { id: refusedSpy; signalName: "refused" }
+    // The apps as the view host's model of the backend's rows: it says when the backend sent others.
+    Component {
+        id: revisedComp
+        ListModel {
+            signal revisionChanged()
+        }
+    }
 
     function init() {
         failOnWarning(/Binding loop/)
@@ -39,11 +47,12 @@ TestCase {
     }
 
     function makeView(rows) {
-        const model = createTemporaryObject(modelComp, testCase)
+        const model = createTemporaryObject(revisedComp, testCase)
         Rows.fill(model, rows || [])
         let apps = 0
-        for (const r of rows || []) if (r.kind === "app") ++apps
-        backend.visibleCount = apps
+        for (const r of rows || []) if (!r.sectionHeader) ++apps
+        backend.visibleApps = apps
+        backend.rows = rows || []
         const view = createTemporaryObject(viewComp, testCase, {
             width: testCase.width, height: testCase.height, backend: backend, apps: model,
         })
@@ -52,8 +61,25 @@ TestCase {
         openSpy.clear()
         reposSpy.target = view
         reposSpy.clear()
+        refusedSpy.target = view
+        refusedSpy.clear()
         waitForRendering(view)
         return view
+    }
+
+    // The backend sends other rows, as after an install.
+    function send(view, rows) {
+        backend.rows = rows
+        Rows.fill(view.apps, rows)
+        view.apps.revisionChanged()
+    }
+
+    function openMenu(view, name) {
+        const tile = find(view, "appManager.app." + name)
+        mouseClick(tile, tile.width / 2, tile.height / 2, Qt.RightButton)
+        const menu = menuOf(tile)
+        tryVerify(() => menu.opened)
+        return menu
     }
 
     function find(view, name) {
@@ -63,11 +89,11 @@ TestCase {
     }
 
     function twoSections() {
-        return [Rows.section(Rows.repo, "Logos", 2),
+        return [Rows.section(Rows.repo, "Logos"),
                 Rows.app("wallet_ui", { displayName: "Wallet" }),
                 Rows.installed("chat_ui", { displayName: "Chat" }),
-                Rows.section("local", "local", 1),
-                Rows.installed("scratch_ui", { sectionKey: "local", repositoryUrl: "" })]
+                Rows.section("local", "Offline catalogue"),
+                Rows.installed("scratch_ui", Rows.offline())]
     }
 
     // ── The list ─────────────────────────────────────────────────────────────
@@ -106,7 +132,7 @@ TestCase {
     // Another app's apps.search lands in the field, and so in the backend.
     function test_a_search_asked_for_is_typed_in() {
         const view = makeView(twoSections())
-        backend.searchRequested("chat")
+        backend.searchRequested({ query: "chat" })
         compare(find(view, "appManager.searchField").text, "chat")
         tryCompare(backend, "searchText", "chat")
     }
@@ -134,7 +160,7 @@ TestCase {
         const view = makeView(twoSections())
         const panel = find(view, "appManager.detailsPanel")
         compare(panel.panelOpen, false)
-        backend.details = Rows.app("wallet_ui", { displayName: "Wallet" })
+        mouseClick(find(view, "appManager.app.wallet_ui"))
         verify(panel.panelOpen)
         waitForRendering(view)
         verify(panel.beside, "beside the apps on a desktop")
@@ -147,23 +173,110 @@ TestCase {
         compare(panel.panelOpen, false)
     }
 
-    // Beside the apps on a desktop, the details have room for a long version,
-    // its date and size on one line, as the Add Application dialog had them,
-    // and for a long package name beside its state.
-    function test_the_details_beside_the_apps_fit_a_long_version_on_one_line() {
+    // An app of the offline catalogue has no repository's address. Its details had no button, and its menu no Install.
+    function test_an_app_of_the_offline_catalogue_is_installed() {
+        const view = makeView([Rows.section("local", "Offline catalogue"), Rows.app("notes_ui", Rows.offline())])
+        mouseClick(find(view, "appManager.app.notes_ui"))
+        waitForRendering(view)
+        const action = find(view, "appManager.details.action")
+        verify(action.visible)
+        compare(action.text, "Install")
+        mouseClick(action)
+        compare(backend.called("install"), ["install notes_ui "])
+        menuItem(openMenu(view, "notes_ui"), "appContextMenu.install").triggered()
+        compare(backend.called("install").length, 2)
+    }
+
+    // From the click on Install to the click on Uninstall with the details open all the while. They kept the row they were opened
+    // with, so an installed app still said "Install".
+    function test_open_details_follow_the_app() {
+        const section = Rows.section("local", "Offline catalogue")
+        const view = makeView([section, Rows.app("notes_ui", Rows.offline())])
+        mouseClick(find(view, "appManager.app.notes_ui"))
+        waitForRendering(view)
+        const action = find(view, "appManager.details.action")
+
+        send(view, [section, Rows.app("notes_ui", Rows.offline({ requestState: 1 }))])
+        compare(action.text, "Waiting for Basecamp")
+        compare(action.enabled, false)
+
+        send(view, [section, Rows.installed("notes_ui", Rows.offline())])
+        compare(action.visible, false)
+        waitForRendering(view)
+        mouseClick(find(view, "appManager.details.open"))
+        compare(openSpy.count, 1)
+        mouseClick(find(view, "appManager.details.uninstall"))
+        compare(backend.called("uninstall"), ["uninstall notes_ui "])
+
+        send(view, [section, Rows.app("notes_ui", Rows.offline())])
+        compare(action.text, "Install")
+        verify(action.enabled)
+        compare(find(view, "appManager.details.uninstall").visible, false)
+    }
+
+    // The filters may take the app from the list: the details still follow it.
+    function test_open_details_follow_an_app_that_the_filters_hide() {
         const view = makeView(twoSections())
-        backend.details = Rows.app("wallet_ui", {
-            displayName: "Wallet", version: "0.3.0-features", selectedVersionIndex: 0,
-            availableVersions: [{ version: "0.3.0-features", releasedAt: "2026-11-25T15:07:03Z",
-                                  size: 145434415 }],
-            packages: [{ name: "wallet_ui", subject: true, displayName: "Wallet", found: true,
-                         version: "0.3.0-features", versions: ["0.3.0-features"],
-                         rowAction: Types.RowAction.Install },
-                       { name: "liblogos_lez_rln_module", displayName: "liblogos_lez_rln_module",
-                         found: true, version: "0.10.0", installedVersion: "0.12.0",
-                         versions: ["0.12.0", "0.10.0"], selectedVersionIndex: 1,
-                         rowAction: Types.RowAction.Downgrade }],
-        })
+        mouseClick(find(view, "appManager.app.wallet_ui"))
+        backend.rows = [Rows.installed("wallet_ui")]
+        Rows.fill(view.apps, [])
+        view.apps.revisionChanged()
+        compare(find(view, "appManager.details.action").visible, false)
+        verify(find(view, "appManager.details.uninstall").visible)
+    }
+
+    // Installed from a file and removed, an app is in no list any more.
+    function test_the_details_of_an_app_that_is_gone_close() {
+        const view = makeView([Rows.section("local", "Installed, not in a catalogue"),
+                               Rows.installed("scratch_ui", Rows.offline())])
+        menuItem(openMenu(view, "scratch_ui"), "appContextMenu.details").triggered()
+        verify(find(view, "appManager.detailsPanel").panelOpen)
+        send(view, [])
+        compare(find(view, "appManager.detailsPanel").panelOpen, false)
+        compare(refusedSpy.count, 0, "nobody asked for them")
+    }
+
+    // Two apps clicked one after the other, the first one's answer last.
+    function test_a_late_answer_does_not_replace_the_details_asked_for_since() {
+        const view = makeView(twoSections())
+        backend.held = []
+        mouseClick(find(view, "appManager.app.wallet_ui"))
+        menuItem(openMenu(view, "chat_ui"), "appContextMenu.details").triggered()
+        const [wallet, chat] = backend.held
+        chat()
+        wallet()
+        compare(find(view, "appManager.details.name").text, "Chat")
+        // Nor does one open what was closed meanwhile.
+        backend.held = []
+        view.apps.revisionChanged()
+        mouseClick(find(view, "appManager.details.close"))
+        backend.held[0]()
+        compare(find(view, "appManager.detailsPanel").panelOpen, false)
+    }
+
+    // What the backend refuses is said. It was not: the click did nothing.
+    function test_a_refusal_is_said_data() {
+        return [{ tag: "install", app: "wallet_ui", item: "appContextMenu.install", title: "Couldn't install wallet_ui" },
+                { tag: "uninstall", app: "chat_ui", item: "appContextMenu.uninstall", title: "Couldn't uninstall chat_ui" },
+                { tag: "details", app: "wallet_ui", item: "appContextMenu.details", title: "Couldn't show wallet_ui" }]
+    }
+    function test_a_refusal_is_said(data) {
+        const view = makeView(twoSections())
+        backend.refusal = { code: "not-connected", message: "no Package Manager" }
+        menuItem(openMenu(view, data.app), data.item).triggered()
+        compare(refusedSpy.count, 1)
+        compare(refusedSpy.signalArguments[0][0], data.title)
+        compare(refusedSpy.signalArguments[0][1].message, "no Package Manager")
+        compare(find(view, "appManager.detailsPanel").panelOpen, false)
+    }
+
+    // Beside the apps on a desktop, the details have room for a long version,
+    // its date and size on one line, as the Add Application dialog had them.
+    function test_the_details_beside_the_apps_fit_a_long_version_on_one_line() {
+        const view = makeView([Rows.section(Rows.repo, "Logos"),
+                               Rows.app("wallet_ui", { version: "0.3.0-features", releaseDate: "2026-11-25T15:07:03Z",
+                                                       sizeBytes: "145434415" })])
+        mouseClick(find(view, "appManager.app.wallet_ui"))
         waitForRendering(view)
         verify(find(view, "appManager.detailsPanel").beside)
         const middle = (item) => item.mapToItem(view, 0, item.height / 2).y
@@ -175,9 +288,6 @@ TestCase {
             verify(!item.truncated, name + " fits")
             fuzzyCompare(middle(item), middle(version), 1)
         }
-        const row = find(view, "appManager.details.package.liblogos_lez_rln_module")
-        verify(!find(row, "packageRow.name").truncated, "the package's name fits beside its state")
-        verify(!find(row, "packageRow.version").truncated, "from what to what fits beside its picker")
     }
 
     // Left for another section or app, it starts afresh: the details closed,
@@ -185,7 +295,7 @@ TestCase {
     // Basecamp hides the view of a section it leaves.
     function test_leaving_closes_the_details_and_clears_the_search() {
         const view = makeView(twoSections())
-        backend.details = Rows.app("wallet_ui", { displayName: "Wallet" })
+        mouseClick(find(view, "appManager.app.wallet_ui"))
         const panel = find(view, "appManager.detailsPanel")
         verify(panel.panelOpen)
         view.applySearch("wal")
@@ -210,6 +320,7 @@ TestCase {
     function test_on_a_phone_the_page_header_is_the_way_back() {
         const model = createTemporaryObject(modelComp, testCase)
         Rows.fill(model, twoSections())
+        backend.rows = twoSections()
         const view = createTemporaryObject(viewComp, testCase, {
             width: 390, height: testCase.height, backend: backend, apps: model,
         })
@@ -219,7 +330,7 @@ TestCase {
         const title = at(header.titleItem)
         const height = header.height
         view.applySearch("wal")
-        backend.details = Rows.app("wallet_ui", { displayName: "Wallet" })
+        mouseClick(find(view, "appManager.app.wallet_ui"))
         waitForRendering(view)
         const panel = find(view, "appManager.detailsPanel")
         verify(panel.showingPanel)
@@ -247,7 +358,7 @@ TestCase {
     // Its tile says Reinstall: a click shows that, as the Add Application
     // dialog did, rather than opening the app as it is.
     function test_clicking_an_installed_app_with_a_change_pending_shows_its_details() {
-        const view = makeView([Rows.section(Rows.repo, "Logos", 1),
+        const view = makeView([Rows.section(Rows.repo, "Logos"),
                                Rows.installed("storage_ui", {
                                    installStatus: Types.InstallStatus.DifferentHash,
                                    rowAction: Types.RowAction.Reinstall })])
@@ -315,11 +426,10 @@ TestCase {
     // The menu offers what the backend does: no Install with nothing for this
     // platform, nor while an install of it runs.
     function test_the_menu_offers_no_install_the_backend_would_refuse() {
-        const view = makeView([Rows.section(Rows.repo, "Logos", 2),
-                               Rows.app("mac_ui", { hasInstallableVersion: false,
-                                                    rowAction: Types.RowAction.NotAvailable }),
+        const view = makeView([Rows.section(Rows.repo, "Logos"),
+                               Rows.app("mac_ui", { rowAction: Types.RowAction.NotAvailable }),
                                Rows.app("wallet_ui", { installStatus: Types.InstallStatus.Installing,
-                                                       planInstallStage: Types.InstallStage.Downloading,
+                                                       installStage: Types.InstallStage.Downloading,
                                                        rowAction: Types.RowAction.NoOp })])
         for (const name of ["mac_ui", "wallet_ui"]) {
             const tile = find(view, "appManager.app." + name)
@@ -333,27 +443,25 @@ TestCase {
         }
     }
 
-    // Its newest release can't be planned: right-click offers no Install,
-    // as its tile says it isn't available (the details take an older one).
-    function test_the_menu_offers_no_install_of_a_blocked_app() {
-        const view = makeView([Rows.section(Rows.repo, "Logos", 1),
-                               Rows.app("wallet_ui", { blocked: true })])
-        const tile = find(view, "appManager.app.wallet_ui")
-        mouseClick(tile, tile.width / 2, tile.height / 2, Qt.RightButton)
-        const menu = menuOf(tile)
-        tryVerify(() => menu.opened)
+    // Asked for once: neither again nor the other way round while Basecamp has a request about it.
+    function test_the_menu_asks_nothing_more_while_a_request_is_with_basecamp() {
+        const view = makeView([Rows.section(Rows.repo, "Logos"), Rows.app("wallet_ui", { requestState: 1 }),
+                               Rows.installed("chat_ui", { requestState: 1 })])
+        const menu = openMenu(view, "wallet_ui")
         compare(menuItem(menu, "appContextMenu.install").visible, false)
-        verify(menuItem(menu, "appContextMenu.details").visible)
+        menu.close()
+        tryVerify(() => !menu.visible)
+        const other = openMenu(view, "chat_ui")
+        compare(menuItem(other, "appContextMenu.uninstall").enabled, false)
+        verify(menuItem(other, "appContextMenu.open").enabled)
     }
 
     // Being removed, it doesn't open: not from the menu, nor by a click,
     // which shows its details instead. Waiting its turn, it still opens.
     function test_an_app_being_removed_does_not_open() {
-        const view = makeView([Rows.section(Rows.repo, "Logos", 2),
-            Rows.installed("chat_ui", { installStage: Types.InstallStage.Uninstalling,
-                                        planInstallStage: Types.InstallStage.Uninstalling }),
-            Rows.installed("notes_ui", { installStage: Types.InstallStage.UninstallQueued,
-                                         planInstallStage: Types.InstallStage.UninstallQueued })])
+        const view = makeView([Rows.section(Rows.repo, "Logos"),
+            Rows.installed("chat_ui", { installStage: Types.InstallStage.Uninstalling }),
+            Rows.installed("notes_ui", { installStage: Types.InstallStage.UninstallQueued })])
         const removing = find(view, "appManager.app.chat_ui")
         mouseClick(removing, removing.width / 2, removing.height / 2, Qt.RightButton)
         let menu = menuOf(removing)
@@ -374,8 +482,8 @@ TestCase {
     // Downloaded is still the install: Uninstall waits it out, as the
     // backend does.
     function test_uninstall_waits_out_a_downloaded_install() {
-        const view = makeView([Rows.section(Rows.repo, "Logos", 1),
-                               Rows.installed("chat_ui", { planInstallStage: Types.InstallStage.Downloaded })])
+        const view = makeView([Rows.section(Rows.repo, "Logos"),
+                               Rows.installed("chat_ui", { installStage: Types.InstallStage.Downloaded })])
         const tile = find(view, "appManager.app.chat_ui")
         mouseClick(tile, tile.width / 2, tile.height / 2, Qt.RightButton)
         const menu = menuOf(tile)
@@ -389,8 +497,8 @@ TestCase {
     // the app still opens till then.
     function test_an_uninstall_waiting_its_turn_is_asked_for_once() {
         const queued = Types.InstallStage.UninstallQueued
-        const view = makeView([Rows.section(Rows.repo, "Logos", 1),
-                               Rows.installed("chat_ui", { installStage: queued, planInstallStage: queued })])
+        const view = makeView([Rows.section(Rows.repo, "Logos"),
+                               Rows.installed("chat_ui", { installStage: queued })])
         const tile = find(view, "appManager.app.chat_ui")
         mouseClick(tile, tile.width / 2, tile.height / 2, Qt.RightButton)
         const menu = menuOf(tile)
@@ -403,8 +511,8 @@ TestCase {
     // On disk but missing a package it needs, it isn't installed: Install
     // brings what it lacks, and it can still be removed.
     function test_an_app_missing_a_package_offers_install_and_uninstall() {
-        const view = makeView([Rows.section(Rows.repo, "Logos", 1),
-                               Rows.app("wallet_ui", { installType: "user", installedVersion: "1.0.0" })])
+        const view = makeView([Rows.section(Rows.repo, "Logos"),
+                               Rows.app("wallet_ui", { canUninstall: true, installedVersion: "1.0.0" })])
         const tile = find(view, "appManager.app.wallet_ui")
         mouseClick(tile, tile.width / 2, tile.height / 2, Qt.RightButton)
         const menu = menuOf(tile)
@@ -423,9 +531,9 @@ TestCase {
     // nothing.
     function test_an_app_being_removed_is_not_offered_install() {
         const queued = Types.InstallStage.UninstallQueued
-        const view = makeView([Rows.section(Rows.repo, "Logos", 1),
-                               Rows.app("wallet_ui", { installType: "user", installedVersion: "1.0.0",
-                                                       installStage: queued, planInstallStage: queued })])
+        const view = makeView([Rows.section(Rows.repo, "Logos"),
+                               Rows.app("wallet_ui", { canUninstall: true, installedVersion: "1.0.0",
+                                                       installStage: queued })])
         const tile = find(view, "appManager.app.wallet_ui")
         mouseClick(tile, tile.width / 2, tile.height / 2, Qt.RightButton)
         const menu = menuOf(tile)
@@ -442,8 +550,8 @@ TestCase {
     }
     function test_an_open_menu_follows_its_app(data) {
         const queued = Types.InstallStage.UninstallQueued
-        const view = makeView([Rows.section(Rows.repo, "Logos", 1),
-                               Rows.installed("chat_ui", { installStage: queued, planInstallStage: queued })])
+        const view = makeView([Rows.section(Rows.repo, "Logos"),
+                               Rows.installed("chat_ui", { installStage: queued })])
         if (data.mode === "list") {
             find(view, "appManager.panelHeader").viewModeChangeRequested("list")
             waitForRendering(view)
@@ -456,9 +564,9 @@ TestCase {
         const uninstall = menuItem(menu, "appContextMenu.uninstall")
         verify(open.enabled)
         compare(uninstall.enabled, false)
-        view.apps.setProperty(1, "planInstallStage", Types.InstallStage.Uninstalling)
+        view.apps.setProperty(1, "installStage", Types.InstallStage.Uninstalling)
         compare(open.enabled, false)
-        view.apps.setProperty(1, "planInstallStage", Types.InstallStage.None)
+        view.apps.setProperty(1, "installStage", Types.InstallStage.None)
         verify(open.enabled)
         verify(uninstall.enabled)
     }
@@ -466,9 +574,9 @@ TestCase {
     // The menu opens the app as it is while an install of it runs; the
     // details hide their Open meanwhile, and a click shows them.
     function test_the_menu_opens_an_app_while_it_installs() {
-        const view = makeView([Rows.section(Rows.repo, "Logos", 1),
+        const view = makeView([Rows.section(Rows.repo, "Logos"),
                                Rows.installed("chat_ui", { installStatus: Types.InstallStatus.Installing,
-                                                           planInstallStage: Types.InstallStage.Downloading })])
+                                                           installStage: Types.InstallStage.Downloading })])
         const tile = find(view, "appManager.app.chat_ui")
         mouseClick(tile, tile.width / 2, tile.height / 2, Qt.RightButton)
         const menu = menuOf(tile)
@@ -482,9 +590,9 @@ TestCase {
 
     // A list row's trash follows the menu's rule, and says what it removes.
     function test_a_list_rows_uninstall_follows_the_menu() {
-        const view = makeView([Rows.section(Rows.repo, "Logos", 2),
+        const view = makeView([Rows.section(Rows.repo, "Logos"),
                                Rows.installed("chat_ui", { displayName: "Chat" }),
-                               Rows.app("wallet_ui", { displayName: "Wallet", installType: "user",
+                               Rows.app("wallet_ui", { displayName: "Wallet", canUninstall: true,
                                                        installedVersion: "1.0.0" })])
         find(view, "appManager.panelHeader").viewModeChangeRequested("list")
         waitForRendering(view)
@@ -497,8 +605,8 @@ TestCase {
     // ── Empty states ─────────────────────────────────────────────────────────
 
     function test_no_repositories_offers_to_add_one() {
-        backend.repositoryCount = 0
-        backend.appCount = 0
+        backend.repositoriesTotal = 0
+        backend.totalApps = 0
         const view = makeView([])
         const empty = find(view, "appManager.noReposView")
         verify(empty.visible)
@@ -507,9 +615,9 @@ TestCase {
     }
 
     function test_apps_installed_from_a_file_show_with_no_repository() {
-        backend.repositoryCount = 0
-        const view = makeView([Rows.section("local", "local", 1),
-                               Rows.installed("scratch_ui", { sectionKey: "local", repositoryUrl: "" })])
+        backend.repositoriesTotal = 0
+        const view = makeView([Rows.section("local", "Installed, not in a catalogue"),
+                               Rows.installed("scratch_ui", Rows.offline())])
         compare(find(view, "appManager.noReposView").visible, false)
         find(view, "appManager.app.scratch_ui")
     }
@@ -522,7 +630,7 @@ TestCase {
     }
 
     function test_nothing_for_this_platform_names_it() {
-        backend.availableCount = 0
+        backend.availableApps = 0
         const view = makeView([])
         const none = find(view, "appManager.noneForPlatformView")
         verify(none.visible)
@@ -553,8 +661,8 @@ TestCase {
 
     // A first load that failed knows nothing: not "no repositories".
     function test_a_first_load_that_failed_says_so_and_retries() {
-        backend.repositoryCount = 0
-        backend.appCount = 0
+        backend.repositoriesTotal = 0
+        backend.totalApps = 0
         backend.loaded = false
         backend.loadError = "the catalog"
         const view = makeView([])
@@ -573,9 +681,9 @@ TestCase {
     // "Nothing available for this platform" was all the page said with every
     // repository turned off, or none answering.
     function test_every_repository_turned_off_says_so() {
-        backend.repositoryCount = 2
-        backend.enabledRepositoryCount = 0
-        backend.appCount = 0
+        backend.repositoriesTotal = 2
+        backend.enabledRepositories = 0
+        backend.totalApps = 0
         const view = makeView([])
         verify(find(view, "appManager.repositoriesOffView").visible)
         compare(find(view, "appManager.noneForPlatformView").visible, false)
@@ -585,7 +693,7 @@ TestCase {
 
     function test_a_repository_out_of_reach_says_so_and_retries() {
         backend.unreachableRepositories = ["Logos"]
-        backend.appCount = 0
+        backend.totalApps = 0
         const view = makeView([])
         const unreachable = find(view, "appManager.unreachableView")
         verify(unreachable.visible)
@@ -596,7 +704,7 @@ TestCase {
     }
 
     function test_repositories_with_no_apps_say_so() {
-        backend.appCount = 0
+        backend.totalApps = 0
         const view = makeView([])
         verify(find(view, "appManager.noAppsView").visible)
         compare(find(view, "appManager.noneForPlatformView").visible, false)
@@ -605,7 +713,7 @@ TestCase {
     // Showing the apps this platform can't run, with no app at all, left the
     // panel blank.
     function test_showing_unavailable_apps_with_none_says_so() {
-        backend.appCount = 0
+        backend.totalApps = 0
         const view = makeView([])
         find(view, "appManager.panelHeader").showUnavailableRequested(true)
         compare(backend.showUnavailable, true)
@@ -615,7 +723,7 @@ TestCase {
     // With no repository, the apps from a file are searched: a search that
     // misses says so, not "no repositories".
     function test_a_search_over_apps_from_a_file_that_misses_says_so() {
-        backend.repositoryCount = 0
+        backend.repositoriesTotal = 0
         const view = makeView([])
         view.applySearch("zzz")
         tryVerify(() => find(view, "appManager.emptyView").visible)
@@ -625,12 +733,12 @@ TestCase {
     // The list area hidden with tiles still in it, a count come before its
     // rows: they were laid out below 0 wide, and the view hung.
     function test_a_hidden_list_with_tiles_in_it_does_not_hang() {
-        backend.appCount = 0
-        const view = makeView([Rows.section(Rows.repo, "Logos", 2), Rows.app("wallet_ui"),
+        backend.totalApps = 0
+        const view = makeView([Rows.section(Rows.repo, "Logos"), Rows.app("wallet_ui"),
                                Rows.installed("chat_ui")])
         verify(find(view, "appManager.noAppsView").visible)
         compare(find(view, "appManager.scroll").visible, false)
-        backend.appCount = 2
+        backend.totalApps = 2
         waitForRendering(view)
         verify(find(view, "appManager.scroll").visible)
         find(view, "appManager.app.wallet_ui")
@@ -639,8 +747,8 @@ TestCase {
     // Until the catalog is read, nothing is said of what it lacks.
     function test_nothing_is_said_before_the_catalog_is_read() {
         backend.loaded = false
-        backend.repositoryCount = 0
-        backend.appCount = 0
+        backend.repositoriesTotal = 0
+        backend.totalApps = 0
         const view = makeView([])
         for (const name of ["appManager.noReposView", "appManager.repositoriesOffView",
                             "appManager.unreachableView", "appManager.noAppsView",
@@ -684,7 +792,7 @@ TestCase {
 
     function test_a_dev_build_with_nothing_shown_names_the_build() {
         backend.hostVariant = "linux-x86_64-dev"
-        backend.availableCount = 0
+        backend.availableApps = 0
         const view = makeView([])
         const none = find(view, "appManager.noneForPlatformView")
         verify(none.visible)

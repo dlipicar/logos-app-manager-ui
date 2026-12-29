@@ -30,18 +30,14 @@ ItemDelegate {
     QtObject {
         id: d
 
-        readonly property bool isInstalled: !!root.appData && (root.appData.installed === true || root.appData.isInstalled === true)
+        readonly property bool isInstalled: !!root.appData && root.appData.installed === true
         readonly property int installStatus:
             root.appData && root.appData.installStatus !== undefined
                 ? root.appData.installStatus
                 : Types.InstallStatus.NotInstalled
-        // The SESSION's stage, not this package's. A tile represents the
-        // whole install: its own package downloads last, so binding to the
-        // package's stage left the tile idle while its dependencies were
-        // being fetched. planInstallStage is derived across the plan.
         readonly property int installStage:
-            root.appData && root.appData.planInstallStage !== undefined
-                ? root.appData.planInstallStage
+            root.appData && root.appData.installStage !== undefined
+                ? root.appData.installStage
                 : Types.InstallStage.None
         readonly property bool isInstalling: AppActions.busy(d.installStage)
         // An uninstall approved, waiting its turn or being removed.
@@ -49,21 +45,19 @@ ItemDelegate {
         // What the badge says (AppActions.badge()).
         readonly property string badge: AppActions.badge({
             available: d.isAvailable, installed: d.isInstalled,
-            blocked: !!root.appData && root.appData.blocked === true,
             stage: d.installStage, status: d.installStatus,
             hasProgress: d.hasProgress, findingPeers: d.findingPeers, hovered: root.hovered || Theme.touch,
-            waiting: !!root.appData && (root.appData.requestState | 0) === 1 })
+            waiting: AppActions.waiting(root.appData) })
         function badgeText() {
             switch (d.badge) {
             case "unavailable": return Stages.actionWord(Types.RowAction.NotAvailable)
-            case "blocked":     return Stages.blockedWord(d.statusAction)
             case "progress":    return Downloads.progressLabel(d.dlReceived, d.dlTotal)
             case "peers":       return Stages.findingPeersWord()
             case "queued":      return Stages.stageWord(Types.InstallStage.Queued)
             case "removing":    return Stages.stageWord(d.installStage)
             // The stage's word, as the details say it.
             case "installing":  return Stages.stageWord(d.shownStage)
-            case "waiting":     return qsTr("Waiting for approval")
+            case "waiting":     return Stages.waitingWord()
             case "failed":      return Stages.stageWord(Types.InstallStage.Failed)
             case "action":      return Stages.actionWord(d.statusAction)
             }
@@ -71,8 +65,7 @@ ItemDelegate {
         }
         function badgeColor() {
             switch (d.badge) {
-            case "unavailable":
-            case "blocked":     return Theme.palette.textTertiary
+            case "unavailable": return Theme.palette.textTertiary
             case "failed":      return Theme.palette.error
             case "action":      return d.statusAction === Types.RowAction.Install ? Theme.palette.accentOrange
                                                                              : Theme.palette.info
@@ -91,16 +84,16 @@ ItemDelegate {
         // stages either side of it have no byte count, so the badge falls
         // back to the stage's word there rather than freezing on a number.
         readonly property real dlReceived:
-            root.appData ? (root.appData.planDownloadReceived || 0) : 0
+            root.appData ? Number(root.appData.downloadReceived) || 0 : 0
         readonly property real dlTotal:
-            root.appData ? (root.appData.planDownloadTotal || 0) : 0
+            root.appData ? Number(root.appData.downloadTotal) || 0 : 0
         readonly property bool downloadDone: d.dlTotal > 0 && d.dlReceived >= d.dlTotal
         // The stage it says (AppActions.shownStage()), and its source only
         // while that is Downloading.
         readonly property int shownStage: AppActions.shownStage(d.installStage, d.dlReceived, d.dlTotal)
-        readonly property string transport: root.appData ? (root.appData.planDownloadTransport || "") : ""
+        readonly property string transport: root.appData ? (root.appData.downloadTransport || "") : ""
         readonly property string transportCaption: d.shownStage === Types.InstallStage.Downloading
-            ? Downloads.transportCaption(d.transport, root.appData && root.appData.planDownloadFellBack)
+            ? Downloads.transportCaption(d.transport, root.appData && root.appData.downloadFellBack === true)
             : ""
         // The badge's tooltip while downloading: where the bytes come from.
         readonly property string downloadToolTip: d.findingPeers
@@ -143,16 +136,8 @@ ItemDelegate {
         onRawIconUrlChanged: updateIcon()
         Component.onCompleted: updateIcon()
         readonly property string description:   root.appData ? (root.appData.description || "") : ""
-        // 0.4.0+ guarantees a validated 256x256 icon, so it can fill the
-        // tile. Older packages ship a small glyph that must stay inset.
-        readonly property bool fullBleedIcon:
-            !!root.appData && root.appData.supportsFullBleedIcon === true
         readonly property string repositoryUrl: root.appData ? (root.appData.repositoryUrl || "") : ""
-        readonly property string installType:   root.appData ? (root.appData.installType || "") : ""
-        readonly property bool isAvailable:
-            !root.appData
-            || root.appData.hasInstallableVersion !== false
-            || d.isInstalled
+        readonly property bool isAvailable: AppActions.available(root.appData)
 
         readonly property real tileOpacity:
             !d.isAvailable                  ? 0.35
@@ -162,7 +147,7 @@ ItemDelegate {
 
         // The menu's Uninstall, shown before any right-click.
         readonly property bool canUninstall: AppActions.canUninstall(root.appData) && !d.isInstalling
-                                             && !d.isRemoving
+                                             && !d.isRemoving && !AppActions.waiting(root.appData)
 
         // See AppGridDelegate — snapshot rather than hand `model` to the menu.
         function snapshot() {
@@ -170,12 +155,11 @@ ItemDelegate {
                 name:          d.nameText,
                 displayName:   d.displayName,
                 repositoryUrl: d.repositoryUrl,
-                isInstalled:   d.isInstalled,
+                installed:     d.isInstalled,
                 installStage:  d.installStage,
-                installStatus: d.installStatus,
-                installType:   d.installType,
+                canUninstall:  !!root.appData && root.appData.canUninstall === true,
                 rowAction:     root.appData ? root.appData.rowAction : undefined,
-                blocked:       !!root.appData && root.appData.blocked === true,
+                requestState:  root.appData ? root.appData.requestState : undefined,
             };
         }
         // An open menu, sliding in included, takes a new copy as its app
@@ -230,7 +214,7 @@ ItemDelegate {
             fallbackColor: Theme.palette.surfaceRaised
             tileSize: d.tileSize
             dimOpacity: d.tileOpacity
-            insetArtwork: !d.fullBleedIcon
+            insetArtwork: true
             interactive: false
         }
 

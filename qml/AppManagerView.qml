@@ -28,15 +28,17 @@ Rectangle {
     // Navigation the shell does: open an app, show Settings → Repositories.
     signal openRequested(string name)
     signal repositoriesRequested()
+    // The backend refused what was asked of it: what that was, and its `{code, message}`.
+    signal refused(string title, var error)
 
     // Applies a query from outside the view, into the field, so the field
     // and the backend stay in step.
     function applySearch(query) { header.openSearch(query) }
 
     readonly property bool loading: !!backend && backend.loading === true
-    // The open app's details (populated via showDetails / onDetailsChanged), and whether one is open.
-    property var details: ({})
-    readonly property bool detailsOpen: (details.name || (backend && backend.selectedAppName) || "").length > 0
+    // The open app's details, as the backend answered them (`show_details`); null without one.
+    property var details: null
+    readonly property bool detailsOpen: details !== null
     onDetailsOpenChanged: detailsPanel.panelOpen = detailsOpen
 
     QtObject {
@@ -67,7 +69,9 @@ Rectangle {
         // The catalog's first read failed: nothing is known, not "none".
         readonly property bool readFailed: !!root.backend && root.backend.loaded !== true
                                            && !!root.backend.loadError && !root.loading
-        // The Package Manager's words where it has no list of apps at all.
+        // The Package Manager's words where it has no list of apps at all. The contract carries no code for it, only
+        // `load_error`'s text, so this reads core's own sentence (`pm/engine.nim`, "no catalog is in use"). If core words it
+        // anew, the page says "Couldn't load the apps" with core's words instead.
         readonly property bool noCatalogue: readFailed && root.backend.loadError.indexOf("no catalog is in use") >= 0
         readonly property bool loadFailed: readFailed && !noCatalogue
         // Read, and not being read again: what the page says of it stands.
@@ -126,11 +130,50 @@ Rectangle {
         // upgrading or reinstalling it brings, as the Add Application dialog did.
         function activate(name, repositoryUrl, current) {
             if (current) root.openRequested(name)
-            else if (root.backend) root.backend.showDetails({ name: name, repositoryUrl: repositoryUrl || "" })
+            else showDetails(name, repositoryUrl)
         }
 
-        // Left for another section or app: the details close, their picks
-        // with them, and the search empties.
+        // Calls the backend, and says it if the backend refuses.
+        function ask(method, request, failedTitle, done) {
+            const call = root.backend && typeof root.backend[method] === "function"
+                       ? root.backend[method](request) : null
+            if (call && typeof call.then === "function")
+                call.then(done || (() => {}), error => root.refused(failedTitle, error))
+        }
+        function install(name, repositoryUrl) {
+            ask("requestInstall", { name: name, repositoryUrl: repositoryUrl || "" }, qsTr("Couldn't install %1").arg(name))
+        }
+        function uninstall(name, repositoryUrl) {
+            ask("requestUninstall", { name: name, repositoryUrl: repositoryUrl || "" }, qsTr("Couldn't uninstall %1").arg(name))
+        }
+
+        // The details last asked for: an answer to an older question changes nothing.
+        property int question: 0
+        function showDetails(name, repositoryUrl) {
+            const mine = ++question
+            ask("showDetails", { name: name, repositoryUrl: repositoryUrl || "" }, qsTr("Couldn't show %1").arg(name),
+                answer => { if (mine === d.question) root.details = answer })
+        }
+        // The list changed under the open details: installed, removed, asked for. Asked again rather than taken from the
+        // list, where the filters may hide the app; one that is nowhere any more closes them.
+        function readDetailsAgain() {
+            if (!root.detailsOpen || !root.backend) return
+            const mine = ++question
+            const row = root.details.row
+            const call = root.backend.showDetails({ name: row.name, repositoryUrl: row.repositoryUrl })
+            if (call && typeof call.then === "function")
+                call.then(answer => { if (mine === d.question) root.details = answer },
+                          () => { if (mine === d.question) detailsPanel.panelOpen = false })
+        }
+        function closeDetails() {
+            ++question
+            if (!root.detailsOpen) return
+            root.details = null
+            if (root.backend) root.backend.closeDetails()
+        }
+
+        // Left for another section or app: the details close, and
+        // the search empties.
         function leave() {
             detailsPanel.panelOpen = false
             header.searchItem.text = ""
@@ -153,7 +196,7 @@ Rectangle {
         detailsPanel.panelOpen = root.detailsOpen
     }
 
-    // Another app's apps.search, in the field as if typed, plus details updates.
+    // Another app's apps.search, in the field as if typed.
     Connections {
         target: root.backend
         ignoreUnknownSignals: true
@@ -161,9 +204,12 @@ Rectangle {
             const query = ev && ev.query !== undefined ? ev.query : (typeof ev === "string" ? ev : "")
             header.openSearch(query)
         }
-        function onDetailsChanged(ev) {
-            root.details = ev && ev.name ? ev : ({})
-        }
+    }
+
+    Connections {
+        target: root.apps
+        ignoreUnknownSignals: true
+        function onRevisionChanged() { d.readDetailsAgain() }
     }
 
     color: Theme.palette.background
@@ -291,31 +337,17 @@ Rectangle {
                 divider: false
                 // The way back is the page header's: no bar of its own.
                 backInHost: true
-                onPanelOpenChanged: if (!panelOpen && root.detailsOpen && root.backend)
-                                        root.backend.closeDetails()
+                onPanelOpenChanged: if (!panelOpen) d.closeDetails()
 
                 panel: AppDetailsPanel {
                     showHeader: !detailsPanel.showingPanel
                     sandboxImages: root.sandboxImages
-                    app: root.details
+                    details: root.details || ({})
+                    hostVariant: d.hostVariant
                     onCloseRequested: detailsPanel.panelOpen = false
                     onOpenRequested: (name) => root.openRequested(name)
-                    onInstallRequested: (name, repositoryUrl) => {
-                        if (root.backend)
-                            root.backend.requestInstall({ name: name, repositoryUrl: repositoryUrl || "" })
-                    }
-                    onUninstallRequested: (name, repositoryUrl) => {
-                        if (root.backend)
-                            root.backend.requestUninstall({ name: name, repositoryUrl: repositoryUrl || "" })
-                    }
-                    onVersionPicked: (name, repositoryUrl, version) => {
-                        if (root.backend)
-                            root.backend.selectVersion({ name: name, repositoryUrl: repositoryUrl || "", version: version })
-                    }
-                    onOptionalToggled: (name, selected) => {
-                        if (root.backend)
-                            root.backend.setOptional({ name: name, selected: selected })
-                    }
+                    onInstallRequested: (name, repositoryUrl) => d.install(name, repositoryUrl)
+                    onUninstallRequested: (name, repositoryUrl) => d.uninstall(name, repositoryUrl)
                 }
 
                 // ─── Apps panel ───
@@ -469,18 +501,9 @@ Rectangle {
                                     onAppClicked: (name, repositoryUrl, current) =>
                                         d.activate(name, repositoryUrl, current)
                                     onOpenRequested: (name) => root.openRequested(name)
-                                    onDetailsRequested: (name, repositoryUrl) => {
-                                        if (root.backend)
-                                            root.backend.showDetails({ name: name, repositoryUrl: repositoryUrl || "" })
-                                    }
-                                    onInstallRequested: (name, repositoryUrl) => {
-                                        if (root.backend)
-                                            root.backend.requestInstall({ name: name, repositoryUrl: repositoryUrl || "" })
-                                    }
-                                    onUninstallRequested: (name, repositoryUrl) => {
-                                        if (root.backend)
-                                            root.backend.requestUninstall({ name: name, repositoryUrl: repositoryUrl || "" })
-                                    }
+                                    onDetailsRequested: (name, repositoryUrl) => d.showDetails(name, repositoryUrl)
+                                    onInstallRequested: (name, repositoryUrl) => d.install(name, repositoryUrl)
+                                    onUninstallRequested: (name, repositoryUrl) => d.uninstall(name, repositoryUrl)
                                 }
 
                                 // Every section hides itself when the search

@@ -1,9 +1,20 @@
 .pragma library
 .import "Types.js" as Types
 
-// What can be done with an app's row, as the backend allows it
-// (AppManager::install() and uninstall()): the tiles, their menu, the list
-// rows and the details ask here, so none offers what it would refuse.
+// What can be done with an app's row (`app_ui.app_row` of the contract), as the
+// backend says it: the tiles, their menu, the list rows and the details ask
+// here, so none offers what it would refuse.
+//
+// `installStage`, `errorMessage` and the `download…` fields are in the contract,
+// and nobody fills them yet: the Package Manager tells its progress only to who
+// asked for the install, which is Basecamp. Until that reaches the backend every
+// row has stage None, and what is said here of the other stages is never seen.
+
+// A request about it is with Basecamp: the person has not answered, or Basecamp
+// does what they approved. Which of the two, nobody tells the backend.
+function waiting(row) {
+    return !!row && row.requestState === 1
+}
 
 // An install of the app is under way, its downloads included.
 function busy(stage) {
@@ -30,14 +41,12 @@ function shownStage(stage, received, total) {
         ? Types.InstallStage.Installing : stage
 }
 
-// What a tile's or a list row's badge says: what is happening first (an
-// uninstall; an install, by its bytes or its stage), then a failure, then
-// whether it can be installed (or moved to its newest) at all, then what
-// installing it would do. A prospect never hides what is under way. `s`:
-// {available, installed, blocked, stage, status, hasProgress, findingPeers,
-// hovered, waiting}; "" for none.
+// What a tile's or a list row's badge says: what is happening first (a request
+// with Basecamp, an uninstall, an install by its bytes or its stage), then a
+// failure, then whether it can be installed at all, then what installing it
+// would do. A prospect never hides what is under way. `s`: {available, installed,
+// stage, status, hasProgress, findingPeers, hovered, waiting}; "" for none.
 function badge(s) {
-    // A request for it waits for the person's answer in Basecamp.
     if (s.waiting) return "waiting"
     if (removing(s.stage)) return "removing"
     if (busy(s.stage)) {
@@ -47,10 +56,7 @@ function badge(s) {
         return s.stage === Types.InstallStage.Queued ? "queued" : "installing"
     }
     if (s.stage === Types.InstallStage.Failed) return "failed"
-    // Its newest release can't be planned (basecamp#595): not installed, it
-    // isn't available; on disk, it can't move to it.
-    if (!s.available || (s.blocked && !s.installed)) return "unavailable"
-    if (s.blocked && s.status !== Types.InstallStatus.Installed) return "blocked"
+    if (!s.available) return "unavailable"
     // [Owner 2026-12-10] An installed app is not offered another version: upgrades come in a later
     // release.
     if (s.installed) return ""
@@ -58,17 +64,19 @@ function badge(s) {
     return ""
 }
 
-// On disk, put there by the person, and not the shell.
-function canUninstall(row) {
-    return !!row && row.installType === "user" && row.name !== "main_ui"
+// Installed, or there is something here to install.
+function available(row) {
+    return !row || row.installed === true || row.rowAction !== Types.RowAction.NotAvailable
 }
 
-// Its row offers to install it, from a repository: not with nothing for this
-// platform, nor while an install of it runs, nor once its uninstall is
-// approved, nor when its newest release can't be planned (`blocked`: its
-// details say why, and take an older one).
+// The person put it there, and it is not the shell.
+function canUninstall(row) {
+    return !!row && row.canUninstall === true && row.name !== "main_ui"
+}
+
+// Its row's action is to install it, and nothing about it is under way. Where it comes from does not matter: a row of the offline
+// catalogue has no repository's address, and an app that no catalogue has offers nothing to install.
 function offersInstall(row) {
-    return !!row && (row.repositoryUrl || "").length > 0 && row.blocked !== true
-        && !removing(row.installStage)
+    return !!row && !waiting(row) && !removing(row.installStage)
         && (row.rowAction === Types.RowAction.Install || row.rowAction === Types.RowAction.Retry)
 }

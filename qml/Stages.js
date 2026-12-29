@@ -1,6 +1,5 @@
 .pragma library
 .import "Types.js" as T
-.import "Downloads.js" as Downloads
 
 // The words for what an install is doing and what a row's action does.
 
@@ -38,19 +37,9 @@ function findingPeersWord() {
     return qsTr("Finding peers…")
 }
 
-// What an install in flight is doing, from what is known of its download:
-// {queued, transport ("logos", "http" or "" before its download starts),
-// received, total}. The bytes while they move; then the stage.
-function progressWord(p) {
-    const received = p.received || 0
-    const total = p.total || 0
-    if (Downloads.transferring(received, total))
-        return Downloads.progressLabel(received, total)
-    const done = total > 0 && received >= total
-    if (p.queued || (!done && received <= 0 && !p.transport)) return qsTr("Queued")
-    if (!done && Downloads.findingPeers(p.transport, received)) return findingPeersWord()
-    if (!done && received <= 0 && p.transport === "http") return qsTr("Downloading…")
-    return qsTr("Installing…")
+// A request with Basecamp (AppActions.waiting()).
+function waitingWord() {
+    return qsTr("Waiting for Basecamp")
 }
 
 // A RowAction in words: the verb, or "Installed" for NoOp.
@@ -64,26 +53,4 @@ function actionWord(action) {
     case T.RowAction.NotAvailable: return qsTr("Not available")
     }
     return qsTr("Installed")
-}
-
-// A RowAction whose version can't be planned (a package it needs can't be
-// had), in words: the action it can't take.
-function blockedWord(action) {
-    switch (action) {
-    case T.RowAction.Upgrade:   return qsTr("Can't upgrade")
-    case T.RowAction.Downgrade: return qsTr("Can't downgrade")
-    case T.RowAction.Reinstall: return qsTr("Can't reinstall")
-    }
-    return actionWord(T.RowAction.NotAvailable)
-}
-
-// What the action changes, in versions: on disk now → selected.
-function transitionText(installedVersion, selectedVersion) {
-    const from = installedVersion ? String(installedVersion) : ""
-    const to = selectedVersion ? String(selectedVersion) : ""
-    if (from === "")
-        return to === "" ? "" : fill(qsTr("Installs v%1"), to)
-    if (to === "" || to === from)
-        return fill(qsTr("v%1 installed"), from)
-    return fill(qsTr("v%1 → v%2"), from, to)
 }

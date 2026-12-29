@@ -53,7 +53,6 @@ Flow {
                 AppSectionHeader {
                     objectName: "appManager.section." + (cell.row.sectionKey || "")
                     title: cell.row.sectionLabel || ""
-                    count: 0
                     first: index === 0
                 }
             }
@@ -67,7 +66,7 @@ Flow {
                     onAppClicked: (name, repositoryUrl) =>
                         root.appClicked(name, repositoryUrl,
                                        cell.row.installStatus === Types.InstallStatus.Installed
-                                       && AppActions.canOpen(true, cell.row.planInstallStage))
+                                       && AppActions.canOpen(true, cell.row.installStage))
                     onOpenRequested: (name) => root.openRequested(name)
                     onDetailsRequested: (name, repositoryUrl) => root.detailsRequested(name, repositoryUrl)
                     onInstallRequested: (name, repositoryUrl) => root.installRequested(name, repositoryUrl)
@@ -84,7 +83,7 @@ Flow {
                     onAppClicked: (name, repositoryUrl) =>
                         root.appClicked(name, repositoryUrl,
                                        cell.row.installStatus === Types.InstallStatus.Installed
-                                       && AppActions.canOpen(true, cell.row.planInstallStage))
+                                       && AppActions.canOpen(true, cell.row.installStage))
                     onOpenRequested: (name) => root.openRequested(name)
                     onDetailsRequested: (name, repositoryUrl) => root.detailsRequested(name, repositoryUrl)
                     onInstallRequested: (name, repositoryUrl) => root.installRequested(name, repositoryUrl)

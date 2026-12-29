@@ -41,14 +41,15 @@ Rectangle {
             }
         }
 
+        function sayRefused(failedTitle, err) {
+            const code = err && err.code ? err.code : ""
+            if (code === "cancelled") return
+            toast.show(failedTitle, (err && err.message) ? err.message : why(code))
+        }
+
         function watchIntentCall(call, failedTitle) {
             if (!call || typeof call.then !== "function") return
-            call.then(() => {}, (err) => {
-                const code = err && err.code ? err.code : ""
-                if (code === "cancelled") return
-                const detail = (err && err.message) ? err.message : why(code)
-                toast.show(failedTitle, detail)
-            })
+            call.then(() => {}, (err) => sayRefused(failedTitle, err))
         }
 
         function open(name) {
@@ -79,6 +80,7 @@ Rectangle {
         apps: root.apps
         onOpenRequested: (name) => d.open(name)
         onRepositoriesRequested: d.manageRepositories()
+        onRefused: (title, error) => d.sayRefused(title, error)
     }
 
     // Why a change failed; the tile says that it did.

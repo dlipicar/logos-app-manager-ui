@@ -1,11 +1,11 @@
 import QtQuick
 import QtTest
 
-import "../../src/qml"
+import "../../qml"
 import "Rows.js" as Rows
 
 // The App Manager as the host loads it: what it asks the shell, and the
-// details page.
+// details page. The host's module, Logos.View, is a stand-in: tests/qml/stand-in.
 TestCase {
     id: testCase
     name: "AppManager"
@@ -14,22 +14,8 @@ TestCase {
     visible: true
     when: windowShown
 
-    // The host: `logos` hands the view its backend and model, here fakes.
     property var backend: null
     property var appsModel: null
-    property var logos: QtObject {
-        property var requests: []
-        // How the shell answers each request.
-        property var result: ({ ok: true })
-        function module(name) { return name === "app_manager_ui" ? testCase.backend : null }
-        function model(name, property, prefetch) {
-            return name === "app_manager_ui" && property === "apps" ? testCase.appsModel : null
-        }
-        function request(intent, params, callback) {
-            requests = requests.concat([{ intent: intent, params: params }])
-            callback(result)
-        }
-    }
 
     Component { id: fakeComp; FakeBackend {} }
     Component { id: modelComp; ListModel {} }
@@ -39,11 +25,10 @@ TestCase {
         failOnWarning(/Binding loop/)
         backend = fakeComp.createObject(testCase)
         appsModel = modelComp.createObject(testCase)
-        Rows.fill(appsModel, [Rows.section(Rows.repo, "Logos", 2),
-                              Rows.app("wallet_ui"), Rows.installed("chat_ui")])
-        backend.visibleCount = 2
-        logos.requests = []
-        logos.result = { ok: true }
+        backend.rows = [Rows.section(Rows.repo, "Logos"),
+                        Rows.app("wallet_ui", { displayName: "Wallet" }), Rows.installed("chat_ui")]
+        Rows.fill(appsModel, backend.rows)
+        backend.visibleApps = 2
     }
 
     function cleanup() {
@@ -54,7 +39,9 @@ TestCase {
     }
 
     function makeApp() {
-        const app = createTemporaryObject(appComp, testCase, { width: testCase.width, height: testCase.height })
+        const app = createTemporaryObject(appComp, testCase, {
+            width: testCase.width, height: testCase.height, backend: backend, apps: appsModel,
+        })
         verify(app)
         waitForRendering(app)
         return app
@@ -69,16 +56,13 @@ TestCase {
     function test_an_installed_app_is_opened_by_the_shell() {
         const app = makeApp()
         mouseClick(find(app, "appManager.app.chat_ui"))
-        compare(logos.requests.length, 1)
-        compare(logos.requests[0].intent, "basecamp.apps.launch")
-        compare(logos.requests[0].params.app, "chat_ui")
+        compare(backend.called("launch"), ["launch chat_ui"])
     }
 
     function test_manage_repositories_asks_the_shell() {
         const app = makeApp()
         mouseClick(find(app, "appManager.repositoriesButton"))
-        compare(logos.requests.length, 1)
-        compare(logos.requests[0].intent, "basecamp.repositories.manage")
+        compare(backend.called("manageRepositories").length, 1)
     }
 
     function test_details_open_beside_the_apps() {
@@ -87,7 +71,7 @@ TestCase {
         const panel = find(app, "appManager.detailsPanel")
         compare(panel.panelOpen, false)
 
-        backend.details = Rows.app("wallet_ui", { displayName: "Wallet" })
+        mouseClick(find(app, "appManager.app.wallet_ui"))
         verify(panel.panelOpen)
         waitForRendering(app)
         verify(view.visible)
@@ -103,21 +87,36 @@ TestCase {
     function test_a_failure_says_why() {
         const app = makeApp()
         const toast = find(app, "appManager.toast")
-        backend.finished("wallet_ui", 1, "cancelled")
-        compare(toast.visible, false, "a cancel needs no message")
-        backend.finished("wallet_ui", 2, "the download stopped")
+        backend.requestSettled({ kind: 0, name: "wallet_ui", approved: true, resolution: "approved" })
+        compare(toast.visible, false, "the shell carries an approved one out, and says how it went")
+        backend.requestSettled({ kind: 0, name: "wallet_ui", approved: false, resolution: "denied",
+                                 error: "the person said no" })
         tryVerify(() => toast.visible)
-        compare(toast.message, "the download stopped")
+        compare(toast.title, "wallet_ui was not approved")
+        compare(toast.message, "the person said no")
+    }
+
+    // The backend refused the install itself: its words, or the code's.
+    function test_an_install_the_backend_refused_says_so() {
+        const app = makeApp()
+        const toast = find(app, "appManager.toast")
+        mouseClick(find(app, "appManager.app.wallet_ui"))
+        waitForRendering(app)
+        backend.refusal = { code: "not-connected" }
+        mouseClick(find(app, "appManager.details.action"))
+        tryVerify(() => toast.visible)
+        compare(toast.title, "Couldn't install wallet_ui")
+        compare(toast.message, "Nothing in Basecamp can do that right now.")
     }
 
     // The shell couldn't open the app: say so; a cancel was the person's own.
     function test_an_app_the_shell_couldnt_open_says_so() {
         const app = makeApp()
         const toast = find(app, "appManager.toast")
-        logos.result = { ok: false, error: "cancelled" }
+        backend.refusal = { code: "cancelled" }
         mouseClick(find(app, "appManager.app.chat_ui"))
         compare(toast.visible, false, "a cancel needs no message")
-        logos.result = { ok: false, error: "unavailable" }
+        backend.refusal = { code: "unavailable" }
         mouseClick(find(app, "appManager.app.chat_ui"))
         tryVerify(() => toast.visible)
         compare(toast.title, "Couldn't open chat_ui")
@@ -127,7 +126,7 @@ TestCase {
     function test_repository_settings_the_shell_couldnt_open_say_so() {
         const app = makeApp()
         const toast = find(app, "appManager.toast")
-        logos.result = { ok: false, error: "timeout" }
+        backend.refusal = { code: "timeout" }
         mouseClick(find(app, "appManager.repositoriesButton"))
         tryVerify(() => toast.visible)
         compare(toast.title, "Couldn't open the repository settings")
@@ -139,10 +138,10 @@ TestCase {
         const app = makeApp()
         const toast = find(app, "appManager.toast")
         backend.loaded = false
-        backend.loadFailed("the catalog")
+        backend.loadFailed({ error: "the catalog" })
         compare(toast.visible, false)
         backend.loaded = true
-        backend.loadFailed("the catalog")
+        backend.loadFailed({ error: "the catalog" })
         tryVerify(() => toast.visible)
         compare(toast.title, "Couldn't reload the apps")
         compare(toast.message, "Couldn't read the catalog. The list is the one from before.")
