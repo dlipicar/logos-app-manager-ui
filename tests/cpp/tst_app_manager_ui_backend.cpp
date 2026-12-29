@@ -567,6 +567,53 @@ void testTheRowThatWasPressed() {
     CHECK(intents.installs.size() == 3);
 }
 
+// The sections, as a person reads them: the offline catalogue by the name that Basecamp's settings give it, a repository by its own,
+// and last the installed apps that no catalogue has.
+void testSections() {
+    std::cout << "[sections] by where the apps come from...\n";
+    FakePm pm;
+    FakeIntents intents;
+    logos::sdk::Services svc{};
+    logos::sdk::Invocation inv(svc);
+    AppManagerUiBackend backend(svc, &pm, nullptr, &intents);
+    const auto titles = [&] {
+        std::vector<std::string> out;
+        auto snap = backend.apps_snapshot(inv, {});
+        if (snap) for (const auto& r : snap->rows) out.push_back(r.section_header ? "# " + r.section_label : r.name);
+        return out;
+    };
+    using Titles = std::vector<std::string>;
+
+    // "Logos Chat" is before "Logos Wallet" by name, and still after it: its section is the last.
+    InstalledPackageInput chat;
+    chat.name = "chat-ui";
+    chat.version = "0.9.0";
+    chat.install_type = "user";
+    chat.app_meta = BasecampAppMeta{.display_name = "Logos Chat"};
+    chat.artifacts.push_back({.id = "basecamp-app-meta", .kind = "data"});
+    const auto offered = [](std::string storage) {
+        return std::vector<CatalogEntryRecord>{{.package = "wallet-ui", .version = "2.0.0",
+                                                .source = {.kind = "lgx", .storage = std::move(storage), .object = bytesOf("wallet")}}};
+    };
+    backend.loadSnapshot(offered("local"), {chat}, std::nullopt);
+    CHECK((titles() == Titles{"# Offline catalogue", "wallet-ui", "# Installed, not in a catalogue", "chat-ui"}));
+    // Files elsewhere are not the offline catalogue's.
+    backend.loadSnapshot(offered("https"), {}, std::nullopt);
+    CHECK((titles() == Titles{"# https", "wallet-ui"}));
+    backend.loadSnapshot({}, {chat}, std::nullopt);
+    CHECK((titles() == Titles{"# Installed, not in a catalogue", "chat-ui"}));
+
+    UiCatalogMetadata meta;
+    meta.repositories.push_back({.url = "https://catalog.logos.co/repo.json", .name = "logos", .display_name = "Logos"});
+    UiCatalogMetadataEntry e;
+    e.package = "wallet-ui";
+    e.version = "2.0.0";
+    e.repository_url = "https://catalog.logos.co/repo.json";
+    meta.entries.push_back(e);
+    backend.loadSnapshot(offered("https"), {chat}, meta);
+    CHECK((titles() == Titles{"# Logos", "wallet-ui", "# Installed, not in a catalogue", "chat-ui"}));
+}
+
 // [G1048] Where the routes go comes from the configuration, field by field, and from nothing else.
 void testConfiguration() {
     std::cout << "[config] the routes follow the configuration, and no instance name is given as a provider...\n";
@@ -945,6 +992,7 @@ int main(int argc, char** argv) {
     testRequests();
     testDoneBeforeItsAnswer();
     testTheRowThatWasPressed();
+    testSections();
     testConfiguration();
     if (argc >= 2) {
         testCAbiDlopen(argv[1]);

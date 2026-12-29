@@ -33,6 +33,8 @@ constexpr std::string_view kCatalogNotReady = "catalog not available yet";
 constexpr std::string_view kNoConsent = "no intents_module route: requests cannot be asked";
 constexpr std::string_view kLaunchIntent = "basecamp.apps.launch";
 constexpr std::string_view kRepositoriesIntent = "basecamp.repositories.manage";
+constexpr std::string_view kOwnStoreBinding = "local";  // what `package_manager.storage` calls this machine's own store
+constexpr std::string_view kNoCatalogueSection = "installed";
 
 // Consent never fails open: with no intents client, nothing is requested.
 std::optional<std::string> notConnected(const IPackageManagerClient* pm, const IIntentsClient* intents) {
@@ -331,27 +333,30 @@ void AppManagerUiBackend::loadSnapshot(const std::vector<CatalogEntryRecord>& ca
     rebuildAndPublish();
 }
 
-::app_ui::App_row AppManagerUiBackend::makeSectionHeaderRow(const std::string& source_key,
-                                                            const std::string& label) const {
+// The row over a section's apps, from the first of them.
+::app_ui::App_row AppManagerUiBackend::makeSectionHeaderRow(const ::app_ui::App_row& first) const {
     ::app_ui::App_row row{};
     row.section_header = true;
-    row.section_key = truncate(source_key, 512);
-    row.section_label = truncate(label, 128);
-    row.source_key = row.section_key;
-    row.repository_label = row.section_label;
+    row.section_key = first.section_key;
+    row.section_label = first.section_label;
+    row.source_key = first.source_key;
+    row.repository_label = first.repository_label;
     return row;
 }
 
 ::app_ui::App_row AppManagerUiBackend::toWireRow(const PackageRowData& row) const {
     ::app_ui::App_row out{};
     out.section_header = false;
-    out.section_key = truncate(row.source_key, 512);
-    if (auto it = repo_labels_.find(row.repository_url); it != repo_labels_.end()) {
+    out.section_key = row.is_local_only ? std::string(kNoCatalogueSection) : truncate(row.source_key, 512);
+    if (row.is_local_only) {
+        out.repository_label = "Installed, not in a catalogue";
+    } else if (auto it = repo_labels_.find(row.repository_url); it != repo_labels_.end()) {
         out.repository_label = truncate(it->second, 128);
-    } else if (!row.repository_name.empty()) {
+    } else if (!row.repository_name.empty() && row.repository_name != kOwnStoreBinding) {
         out.repository_label = truncate(row.repository_name, 128);
     } else {
-        out.repository_label = localRepositoryLabel();
+        // As Basecamp's settings call it: a catalogue whose files are in this machine's own store.
+        out.repository_label = "Offline catalogue";
     }
     out.section_label = out.repository_label;
     out.name = truncate(row.name, 128);
@@ -419,7 +424,8 @@ void AppManagerUiBackend::rebuildAndPublish() {
     fc.sort_role = "display_name";
     fc.sort_direction = SortDirection::Ascending;
 
-    const FilterResult res = filterAndSortPackages(catalog_.rows(), fc);
+    FilterResult res = filterAndSortPackages(catalog_.rows(), fc);
+    std::stable_partition(res.rows.begin(), res.rows.end(), [](const PackageRowData& r) { return !r.is_local_only; });
     total_apps_ = res.total_in_scope;
     available_apps_ = res.available_here_count;
     visible_apps_ = res.total_matched;
@@ -432,9 +438,9 @@ void AppManagerUiBackend::rebuildAndPublish() {
     std::string current_section;
     for (const auto& r : res.rows) {
         const auto wire = toWireRow(r);
-        if (wire.source_key != current_section) {
-            current_section = wire.source_key;
-            sectioned.push_back(makeSectionHeaderRow(wire.source_key, wire.repository_label));
+        if (wire.section_key != current_section) {
+            current_section = wire.section_key;
+            sectioned.push_back(makeSectionHeaderRow(wire));
         }
         sectioned.push_back(wire);
     }

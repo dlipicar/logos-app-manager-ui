@@ -158,8 +158,7 @@ private:
     void rebuildAndPublish();
     void publishViewStateDelta();
     ::app_ui::App_row toWireRow(const ::logos::installer::PackageRowData& row) const;
-    ::app_ui::App_row makeSectionHeaderRow(const std::string& source_key,
-                                           const std::string& label) const;
+    ::app_ui::App_row makeSectionHeaderRow(const ::app_ui::App_row& first) const;
 
     // Handlers, the watch thread and the intents events all come here.
     mutable std::recursive_mutex mu_;
