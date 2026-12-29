@@ -3,15 +3,6 @@
 
 // The words for what an install is doing and what a row's action does.
 
-// %1, %2 … filled in one pass, so a value containing "%2" stays as it is.
-function fill(text) {
-    const args = arguments
-    return text.replace(/%(\d)/g, function (m, n) {
-        const i = Number(n)
-        return i < args.length ? String(args[i]) : m
-    })
-}
-
 // An InstallStage in words; "" for None.
 function stageWord(stage) {
     switch (stage) {

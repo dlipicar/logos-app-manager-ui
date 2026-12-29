@@ -39,11 +39,6 @@ function percent(received, total) {
     return Math.round(fraction(received, total) * 100) + "%"
 }
 
-// The bytes are moving: some arrived, not all.
-function transferring(received, total) {
-    return total > 0 && received > 0 && received < total
-}
-
 // Where a download's bytes come from, for the line under its name.
 // `transport` is "logos", "http" or "" (not known yet: no caption).
 function transportCaption(transport, fellBack) {

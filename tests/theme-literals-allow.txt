@@ -7,4 +7,3 @@ src/qml/AppManagerPanelHeader.qml: spacing: 24 # between the view switcher's lab
 src/qml/AppManagerPanelHeader.qml: Layout.preferredHeight: 36 # the view switcher's row, not a control
 src/qml/AppManagerView.qml: implicitWidth: 36 # the loading spinner, not a control
 src/qml/AppManagerView.qml: implicitHeight: 36 # the loading spinner, not a control
-src/qml/PackageRow.qml: spacing: 2 # a row's name and detail lines; no 2 px spacing token
