@@ -109,6 +109,22 @@ TestCase {
         tryCompare(delegate, "width", 180, 2000, "900px divides exactly");
     }
 
+    // As on a page that Basecamp has loaded behind another one: no width yet, and the tiles do not make one of their own.
+    function test_without_a_width_the_tiles_wait() {
+        failOnWarning(/polish\(\) loop/);
+        var model = createTemporaryObject(modelComp, testCase);
+        Rows.fill(model, sixApps());
+        var t = createTemporaryObject(tilesComp, testCase, { model: model });
+        verify(findByObjectName(t, "appManager.app.app_5"), "the tiles are there");
+        wait(100);
+        compare(t.width, 0);
+        compare(t.implicitWidth, 0);
+
+        t.width = 1000;
+        var first = findByObjectName(t, "appManager.app.app_0");
+        tryCompare(first, "width", 200, 2000, "five columns, once there is a width");
+    }
+
     // ── Sections ─────────────────────────────────────────────────────────────
     function test_each_section_starts_a_line_of_its_own() {
         var t = tiles(1000, [Rows.section("a", "First"), Rows.app("one", { sectionKey: "a" }),

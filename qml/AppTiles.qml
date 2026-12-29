@@ -8,8 +8,12 @@ import "Types.js" as Types
 // The apps, section by section: each section's row spans the width, so its
 // apps start a line of their own under it, as tiles in a grid or as list
 // rows. The rows are the backend's `apps` (a section's row, then its apps).
-Flow {
+Item {
     id: root
+
+    // The width is the parent's to give; until then there is none. A Flow without a width is as wide as its row of
+    // tiles, and a row has as many as the width takes: on a page that was never on screen it grew without end.
+    implicitHeight: flow.implicitHeight
 
     // ─── Public API ───
     property var model: null
@@ -36,58 +40,63 @@ Flow {
         readonly property int listRowHeight: 64
     }
 
-    Repeater {
-        model: root.model
+    Flow {
+        id: flow
+        width: root.width
 
-        delegate: Loader {
-            id: cell
-            readonly property var row: model
-            readonly property bool isSection: row.sectionHeader === true
-            width: cell.isSection || d.isList ? root.width : d.gridCellWidth
-            height: cell.isSection ? (cell.item ? cell.item.implicitHeight : 1)
-                  : d.isList ? d.listRowHeight : d.gridCellHeight
-            sourceComponent: cell.isSection ? sectionRow : d.isList ? listTile : gridTile
+        Repeater {
+            model: root.model
 
-            Component {
-                id: sectionRow
-                AppSectionHeader {
-                    objectName: "appManager.section." + (cell.row.sectionKey || "")
-                    title: cell.row.sectionLabel || ""
-                    first: index === 0
+            delegate: Loader {
+                id: cell
+                readonly property var row: model
+                readonly property bool isSection: row.sectionHeader === true
+                width: cell.isSection || d.isList ? root.width : d.gridCellWidth
+                height: cell.isSection ? (cell.item ? cell.item.implicitHeight : 1)
+                      : d.isList ? d.listRowHeight : d.gridCellHeight
+                sourceComponent: cell.isSection ? sectionRow : d.isList ? listTile : gridTile
+
+                Component {
+                    id: sectionRow
+                    AppSectionHeader {
+                        objectName: "appManager.section." + (cell.row.sectionKey || "")
+                        title: cell.row.sectionLabel || ""
+                        first: index === 0
+                    }
                 }
-            }
 
-            Component {
-                id: gridTile
-                AppGridDelegate {
-                    objectName: "appManager.app." + cell.row.name
-                    appData: cell.row
-                    sandboxImages: root.sandboxImages
-                    onAppClicked: (name, repositoryUrl) =>
-                        root.appClicked(name, repositoryUrl,
-                                       cell.row.installStatus === Types.InstallStatus.Installed
-                                       && AppActions.canOpen(true, cell.row.installStage))
-                    onOpenRequested: (name) => root.openRequested(name)
-                    onDetailsRequested: (name, repositoryUrl) => root.detailsRequested(name, repositoryUrl)
-                    onInstallRequested: (name, repositoryUrl) => root.installRequested(name, repositoryUrl)
-                    onUninstallRequested: (name, repositoryUrl) => root.uninstallRequested(name, repositoryUrl)
+                Component {
+                    id: gridTile
+                    AppGridDelegate {
+                        objectName: "appManager.app." + cell.row.name
+                        appData: cell.row
+                        sandboxImages: root.sandboxImages
+                        onAppClicked: (name, repositoryUrl) =>
+                            root.appClicked(name, repositoryUrl,
+                                           cell.row.installStatus === Types.InstallStatus.Installed
+                                           && AppActions.canOpen(true, cell.row.installStage))
+                        onOpenRequested: (name) => root.openRequested(name)
+                        onDetailsRequested: (name, repositoryUrl) => root.detailsRequested(name, repositoryUrl)
+                        onInstallRequested: (name, repositoryUrl) => root.installRequested(name, repositoryUrl)
+                        onUninstallRequested: (name, repositoryUrl) => root.uninstallRequested(name, repositoryUrl)
+                    }
                 }
-            }
 
-            Component {
-                id: listTile
-                AppListDelegate {
-                    objectName: "appManager.app." + cell.row.name
-                    appData: cell.row
-                    sandboxImages: root.sandboxImages
-                    onAppClicked: (name, repositoryUrl) =>
-                        root.appClicked(name, repositoryUrl,
-                                       cell.row.installStatus === Types.InstallStatus.Installed
-                                       && AppActions.canOpen(true, cell.row.installStage))
-                    onOpenRequested: (name) => root.openRequested(name)
-                    onDetailsRequested: (name, repositoryUrl) => root.detailsRequested(name, repositoryUrl)
-                    onInstallRequested: (name, repositoryUrl) => root.installRequested(name, repositoryUrl)
-                    onUninstallRequested: (name, repositoryUrl) => root.uninstallRequested(name, repositoryUrl)
+                Component {
+                    id: listTile
+                    AppListDelegate {
+                        objectName: "appManager.app." + cell.row.name
+                        appData: cell.row
+                        sandboxImages: root.sandboxImages
+                        onAppClicked: (name, repositoryUrl) =>
+                            root.appClicked(name, repositoryUrl,
+                                           cell.row.installStatus === Types.InstallStatus.Installed
+                                           && AppActions.canOpen(true, cell.row.installStage))
+                        onOpenRequested: (name) => root.openRequested(name)
+                        onDetailsRequested: (name, repositoryUrl) => root.detailsRequested(name, repositoryUrl)
+                        onInstallRequested: (name, repositoryUrl) => root.installRequested(name, repositoryUrl)
+                        onUninstallRequested: (name, repositoryUrl) => root.uninstallRequested(name, repositoryUrl)
+                    }
                 }
             }
         }
