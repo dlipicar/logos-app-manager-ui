@@ -524,6 +524,59 @@ void testDoneBeforeItsAnswer() {
     CHECK(row && !row->installed && row->request_state == 0);
 }
 
+// Two clicks, the second before the row said that Basecamp was asked: one request, and one sheet. Once it is done or answered, the next
+// click asks again.
+void testTheSecondClick() {
+    std::cout << "[requests] a second click is the same request...\n";
+    FakePm pm;
+    seedCatalog(pm);
+    FakeIntents intents;
+    logos::sdk::Services svc{};
+    logos::sdk::Invocation inv(svc);
+    AppManagerUiBackend backend(svc, &pm, nullptr, &intents);
+    CHECK(backend.refresh(inv, {}).has_value());
+    const auto install = [&]() -> std::string {
+        auto r = backend.request_install(inv, {.name = "chat-ui"});
+        const auto* ok = armOf<::app_ui::Request_install_response_AR_Map_handle_name_version>(r);
+        return ok ? ok->handle + " " + ok->version : "";
+    };
+    const auto uninstall = [&]() -> std::string {
+        auto r = backend.request_uninstall(inv, {.name = "chat-ui"});
+        const auto* ok = armOf<::app_ui::Request_uninstall_response_AR_Map_handle_name_version>(r);
+        return ok ? ok->handle + " " + ok->version : "";
+    };
+    const auto answer = [&](const std::string& handle, const char* resolution) {
+        intents.outcomes[handle] = IntentOutcomeRecord{.resolved = true, .approved = false, .resolution = resolution};
+        if (intents.events.on_check) intents.events.on_check(handle);
+    };
+
+    CHECK(install() == "h1 1.1.0");
+    CHECK(install() == "h1 1.1.0");
+    CHECK(intents.installs.size() == 1);
+    auto row = rowNamed(backend, inv, "chat-ui");
+    CHECK(row && row->request_state == 1);
+    // Another version is another request.
+    CHECK(backend.request_install(inv, {.name = "chat-ui", .version = std::string("1.0.0")}).has_value());
+    CHECK(intents.installs.size() == 2);
+    answer("h2", "denied");
+    CHECK(install() == "h3 1.1.0");
+    CHECK(intents.installs.size() == 3);
+
+    // There, and its answer not read yet: Uninstall is offered, and a request of its own.
+    InstalledPackageInput there;
+    there.name = "chat-ui";
+    there.version = "1.1.0";
+    there.install_type = "user";
+    pm.installed = {there};
+    if (pm.on_changed) pm.on_changed();
+    CHECK(uninstall() == "h4 1.1.0");
+    CHECK(uninstall() == "h4 1.1.0");
+    CHECK(intents.uninstalls.size() == 1);
+    answer("h4", "cancelled");
+    CHECK(uninstall() == "h5 1.1.0");
+    CHECK(intents.uninstalls.size() == 2);
+}
+
 // The same app in two catalogues, one of them without a repository's address: what is asked for is the version of the row that was
 // pressed, and its details are that row's.
 void testTheRowThatWasPressed() {
@@ -991,6 +1044,7 @@ int main(int argc, char** argv) {
     testCatalogLocator();
     testRequests();
     testDoneBeforeItsAnswer();
+    testTheSecondClick();
     testTheRowThatWasPressed();
     testSections();
     testConfiguration();

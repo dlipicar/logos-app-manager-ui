@@ -808,11 +808,32 @@ TestCase {
         verify(none.message.indexOf("x86_64") < 0, none.message)
     }
 
-    function test_loading_covers_the_page() {
-        const view = makeView(twoSections())
+    // Nothing to show yet: a spinner over the page. It takes no click, as the page under it can be used.
+    function test_the_first_read_shows_a_spinner() {
+        backend.totalApps = 0
+        backend.repositoriesTotal = 0
+        const view = makeView([])
         const overlay = find(view, "appManager.loadingOverlay")
         compare(overlay.visible, false)
         backend.loading = true
         compare(overlay.visible, true)
+        mouseClick(find(view, "appManager.repositoriesButton"))
+        compare(reposSpy.count, 1)
+    }
+
+    // The backend reads the list again by itself: once when an install is there, and once more when Basecamp's answer to the request
+    // is. A click in that time was lost, without a word.
+    function test_a_click_while_the_list_is_read_again() {
+        const view = makeView([Rows.section("local", "Offline catalogue"), Rows.installed("notes_ui", Rows.offline())])
+        menuItem(openMenu(view, "notes_ui"), "appContextMenu.details").triggered()
+        const uninstall = find(view, "appManager.details.uninstall")
+        tryVerify(() => uninstall.visible)
+        waitForRendering(view)
+        backend.loading = true
+        verify(!find(view, "appManager.loadingOverlay").visible)
+        mouseClick(uninstall)
+        compare(backend.called("uninstall"), ["uninstall notes_ui "])
+        mouseClick(find(view, "appManager.app.notes_ui"))
+        compare(openSpy.count, 1)
     }
 }
