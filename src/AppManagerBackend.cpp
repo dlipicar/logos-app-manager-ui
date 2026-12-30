@@ -458,7 +458,14 @@ void AppManagerUiBackend::rebuildAndPublish() {
         sectioned.push_back(wire);
     }
 
-    apps_.reset(std::move(sectioned));
+    // The same rows in the same places change where they are. A reset has the view build each of them anew: a press on one that is under
+    // way never becomes a click, and an open menu goes. The list is read again after every install, often without a change.
+    const auto samePlace = [](const ::app_ui::App_row& a, const ::app_ui::App_row& b) {
+        return a.section_header == b.section_header && a.section_key == b.section_key && a.name == b.name
+            && a.repository_url == b.repository_url;
+    };
+    if (!sectioned.empty() && std::ranges::equal(apps_.rows(), sectioned, samePlace)) apps_.update_range(0, std::move(sectioned));
+    else apps_.reset(std::move(sectioned));
     publishViewStateDelta();
 }
 

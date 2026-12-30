@@ -836,4 +836,27 @@ TestCase {
         mouseClick(find(view, "appManager.app.notes_ui"))
         compare(openSpy.count, 1)
     }
+
+    // The backend sends the rows again where they are, as after an install: a press that is under way becomes a click, and an open
+    // menu stays.
+    function test_a_press_and_a_menu_outlast_a_new_list() {
+        const rows = [Rows.section("local", "Offline catalogue"), Rows.installed("notes_ui", Rows.offline())]
+        const view = makeView(rows)
+        const again = () => {
+            rows.forEach((row, i) => view.apps.set(i, row))
+            view.apps.revisionChanged()
+            wait(0)
+        }
+        const tile = find(view, "appManager.app.notes_ui")
+        const at = tile.mapToItem(view, tile.width / 2, tile.height / 2)
+        mousePress(view, at.x, at.y)
+        again()
+        mouseRelease(view, at.x, at.y)
+        compare(openSpy.count, 1)
+        const menu = openMenu(view, "notes_ui")
+        again()
+        verify(menu.opened)
+        menuItem(menu, "appContextMenu.uninstall").triggered()
+        compare(backend.called("uninstall"), ["uninstall notes_ui "])
+    }
 }
