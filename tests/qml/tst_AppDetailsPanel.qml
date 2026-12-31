@@ -101,6 +101,8 @@ TestCase {
             // The owner, 2026-12-10: an installed app is offered no other version yet.
             { tag: "a newer one is there", row: Rows.installed("a", { rowAction: action.Upgrade, version: "2.0.0" }),
               offers: "Uninstall, Open, (Upgrades come in a later release)" },
+            { tag: "another build of its version is there", offers: "Uninstall, Open",
+              row: Rows.installed("a", { rowAction: action.Reinstall, installStatus: Types.InstallStatus.DifferentHash }) },
             { tag: "nothing for this machine", row: Rows.app("a", { rowAction: action.NotAvailable }), offers: "(Not available)" },
             // Nobody fills `install_stage` yet (AppActions.js).
             { tag: "downloading", row: Rows.app("a", { installStage: stage.Downloading, rowAction: action.NoOp }),
@@ -115,6 +117,27 @@ TestCase {
     }
     function test_what_it_offers(data) {
         compare(offers(makePage(data.row)), data.offers)
+    }
+
+    // Nobody can click it yet, and "Upgrades come in a later release" did not say what helps today.
+    function test_another_build_of_its_version_says_how_to_get_it_data() {
+        const other = Types.RowAction.Reinstall, stage = Types.InstallStage
+        return [
+            { tag: "there", row: { rowAction: other }, shown: true },
+            { tag: "not there", row: {}, shown: false },
+            { tag: "a newer version", row: { rowAction: Types.RowAction.Upgrade, version: "2.0.0" }, shown: false },
+            // What came with Basecamp cannot be removed.
+            { tag: "of an app that stays", row: { rowAction: other, canUninstall: false }, shown: false },
+            { tag: "while it is being removed", row: { rowAction: other, installStage: stage.Uninstalling }, shown: false },
+        ]
+    }
+    function test_another_build_of_its_version_says_how_to_get_it(data) {
+        const page = makePage(Rows.installed("a", data.row))
+        const line = find(page, "appManager.details.otherBuild")
+        compare(line.visible, data.shown)
+        compare(line.text, "Another build of this version is available. To get it, uninstall the app and install it again. "
+                           + "It then starts without its present data.")
+        verify(line.contentWidth <= line.width, "it is cut off")
     }
 
     function test_it_asks_for_what_was_clicked() {

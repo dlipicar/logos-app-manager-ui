@@ -78,7 +78,8 @@ Rectangle {
         // [Owner 2026-12-10] Upgrades, downgrades and reinstalls come in a later release.
         readonly property bool later: action === Types.RowAction.Upgrade
                                       || action === Types.RowAction.Downgrade
-                                      || action === Types.RowAction.Reinstall
+        // The same version with other content. There is no button for it yet, and a line says what the person can do.
+        readonly property bool otherBuild: action === Types.RowAction.Reinstall
         readonly property bool canUninstall: AppActions.canUninstall(app) && !installing && !removing && !waiting
 
         // The one it has, else the one that Install brings.
@@ -275,6 +276,18 @@ Rectangle {
                     }
                 }
 
+                // The app may run well as it is, so this says what a new install costs and advises nothing.
+                LogosText {
+                    objectName: "appManager.details.otherBuild"
+                    Layout.fillWidth: true
+                    visible: d.otherBuild && d.canUninstall
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: Theme.typography.secondaryText
+                    color: Theme.palette.textTertiary
+                    text: qsTr("Another build of this version is available. To get it, uninstall the app and install it again. "
+                               + "It then starts without its present data.")
+                }
+
                 LogosText {
                     objectName: "appManager.details.error"
                     Layout.fillWidth: true
@@ -327,7 +340,7 @@ Rectangle {
                     objectName: "appManager.details.action"
                     // Nothing to change: Open is the only thing to do.
                     visible: d.name.length > 0
-                             && (d.installing || d.waiting || d.action !== Types.RowAction.NoOp)
+                             && (d.installing || d.waiting || (d.action !== Types.RowAction.NoOp && !d.otherBuild))
                     enabled: !d.installing && AppActions.offersInstall(d.app)
                     text: d.waiting ? Stages.waitingWord()
                         : d.later ? qsTr("Upgrades come in a later release")
